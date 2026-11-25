@@ -1,0 +1,98 @@
+"""Typed configuration schema for Gesture System Control."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Optional
+
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
+DEFAULT_CONFIG_PATH = BASE_DIR / "config" / "default.toml"
+DEFAULT_MODEL_URL = (
+    "https://storage.googleapis.com/mediapipe-models/"
+    "hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task"
+)
+
+
+@dataclass(slots=True)
+class CameraConfig:
+    """Video capture source settings."""
+
+    index: int = 0
+    width: int = 640
+    height: int = 480
+
+
+@dataclass(slots=True)
+class UIConfig:
+    """Preview window and HUD feedback settings."""
+
+    show_preview: bool = True
+    window_name: str = "Gesture System Control"
+    hud_feedback_duration_sec: float = 0.4
+
+
+@dataclass(slots=True)
+class DetectorConfig:
+    """Hand landmark detector backend configuration."""
+
+    backend: str = "mediapipe"
+    model_path: Path = field(default_factory=lambda: BASE_DIR / "models" / "hand_landmarker.task")
+    model_url: str = DEFAULT_MODEL_URL
+    max_num_hands: int = 2
+    min_detection_confidence: float = 0.6
+    min_presence_confidence: float = 0.6
+    min_tracking_confidence: float = 0.6
+
+
+@dataclass(slots=True)
+class ProcessingConfig:
+    """Image frame and landmark post-processing pipeline configuration."""
+
+    frame_processors: tuple[str, ...] = ("resize",)
+    landmark_processors: tuple[str, ...] = ()
+
+
+@dataclass(slots=True)
+class GestureConfig:
+    """Thresholds and cooldowns for gesture recognizers."""
+
+    swipe_step_threshold: float = 0.035
+    wheel_angle_threshold: float = 0.26
+    action_cooldown_sec: float = 0.12
+    pinch_distance_threshold: float = 0.05
+    pinch_wheel_distance_threshold: float = 0.065
+    pinch_cooldown_sec: float = 0.5
+    pose_hold_duration_sec: float = 0.15
+    pose_cooldown_sec: float = 0.5
+
+
+@dataclass(slots=True)
+class ActionConfig:
+    """System action backend and step size configuration."""
+
+    backend: str = "omarchy"
+    volume_step: int = 10
+    brightness_step: int = 10
+
+
+@dataclass(frozen=True, slots=True)
+class BindingRule:
+    """Maps a gesture (and optional finger set) to an action name."""
+
+    gesture: str
+    action: str
+    fingers: Optional[tuple[str, ...]] = None
+
+
+@dataclass(slots=True)
+class AppConfig:
+    """Top-level application configuration."""
+
+    camera: CameraConfig = field(default_factory=CameraConfig)
+    ui: UIConfig = field(default_factory=UIConfig)
+    detector: DetectorConfig = field(default_factory=DetectorConfig)
+    processing: ProcessingConfig = field(default_factory=ProcessingConfig)
+    gestures: GestureConfig = field(default_factory=GestureConfig)
+    actions: ActionConfig = field(default_factory=ActionConfig)
+    bindings: dict[str, list[BindingRule]] = field(default_factory=dict)
