@@ -1,23 +1,24 @@
 """Modular gesture recognizers package."""
 
-from gesture_control.gestures.base import BaseGesture
-from gesture_control.gestures.movements import (
+from src.gestures.base import BaseGesture
+from src.gestures.movements import (
     HoldTriggerTracker,
     SwipeMovementTracker,
     WheelMovementTracker,
 )
-from gesture_control.gestures.pinch import (
+from src.gestures.pinch import (
     PinchGesture,
     PinchSwipeGesture,
     PinchWheelGesture,
 )
-from gesture_control.gestures.pose import (
+from src.gestures.pose import (
     PoseGesture,
     PoseSwipeGesture,
     PoseWheelGesture,
 )
-from gesture_control.gestures.poses import (
+from src.gestures.poses import (
     FINGER_NAMES,
+    FINGER_PIPS,
     FINGER_TIPS,
     compute_group_angle,
     is_exact_extended_pose,
@@ -26,13 +27,19 @@ from gesture_control.gestures.poses import (
     is_palm_visible,
     is_pinch,
     normalize_fingers,
+    pinch_distance,
     pinch_group_max_distance,
 )
+from src.gestures.registry import GestureFactory, GestureRegistry, GestureSpec
 
 __all__ = [
     "BaseGesture",
     "FINGER_NAMES",
+    "FINGER_PIPS",
     "FINGER_TIPS",
+    "GestureFactory",
+    "GestureRegistry",
+    "GestureSpec",
     "HoldTriggerTracker",
     "PinchGesture",
     "PinchSwipeGesture",
@@ -49,5 +56,6 @@ __all__ = [
     "is_palm_visible",
     "is_pinch",
     "normalize_fingers",
+    "pinch_distance",
     "pinch_group_max_distance",
 ]

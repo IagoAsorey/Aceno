@@ -1,13 +1,14 @@
-"""Audio and media actions (volume and playback control)."""
+"""Omarchy audio and media playback actions."""
 
-from gesture_control import config
-from gesture_control.actions.base import CommandAction
+from __future__ import annotations
+
+from src.actions.base import CommandAction
 
 
 class VolumeAction(CommandAction):
     """Adjusts system audio output volume via omarchy-audio-output-volume."""
 
-    def __init__(self, increase: bool, step: int = config.VOLUME_STEP) -> None:
+    def __init__(self, increase: bool, step: int = 10) -> None:
         arg = f"+{step}" if increase else f"-{step}"
         label = "VOLUME +" if increase else "VOLUME -"
         color = (0, 255, 0) if increase else (0, 0, 255)

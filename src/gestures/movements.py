@@ -1,11 +1,11 @@
 """Reusable movement trackers (static hold, rotary wheel, and 4-way swipe)."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 import math
 import time
 from typing import Optional
-
-from gesture_control import config
 
 
 @dataclass(slots=True)
@@ -24,7 +24,7 @@ class HoldTriggerTracker:
         self,
         event_name: str,
         hold_sec: float = 0.0,
-        cooldown_sec: float = config.POSE_COOLDOWN_SEC,
+        cooldown_sec: float = 0.5,
     ) -> None:
         self.event_name = event_name
         self.hold_sec = hold_sec
@@ -83,8 +83,8 @@ class WheelMovementTracker:
     def __init__(
         self,
         prefix: str,
-        angle_threshold: float = config.WHEEL_ANGLE_THRESHOLD,
-        cooldown_sec: float = config.ACTION_COOLDOWN_SEC,
+        angle_threshold: float = 0.26,
+        cooldown_sec: float = 0.12,
     ) -> None:
         self.prefix = prefix
         self.angle_threshold = angle_threshold
@@ -147,8 +147,8 @@ class SwipeMovementTracker:
     def __init__(
         self,
         prefix: str,
-        step_threshold: float = config.SWIPE_STEP_THRESHOLD,
-        cooldown_sec: float = config.ACTION_COOLDOWN_SEC,
+        step_threshold: float = 0.035,
+        cooldown_sec: float = 0.12,
     ) -> None:
         self.prefix = prefix
         self.step_threshold = step_threshold

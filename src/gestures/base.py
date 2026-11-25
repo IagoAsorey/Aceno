@@ -1,21 +1,22 @@
 """Base interface for hand gesture recognizers."""
 
-from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Optional
+from __future__ import annotations
 
-if TYPE_CHECKING:
-    from gesture_control.detector import DetectedHand
+from abc import ABC, abstractmethod
+from typing import Optional
+
+from src.core.types import GestureEvent, HandData
 
 
 class BaseGesture(ABC):
     """Base interface for all hand gesture recognizers."""
 
     @abstractmethod
-    def update(self, hand: "DetectedHand") -> tuple[bool, Optional[str]]:
+    def update(self, hand: HandData) -> tuple[bool, Optional[GestureEvent]]:
         """Evaluates a detected hand for the current frame.
 
         Returns:
-            A tuple of (is_pose_active, triggered_gesture_name).
+            A tuple of (is_pose_active, triggered_gesture_event).
         """
 
     @abstractmethod

@@ -1,10 +1,15 @@
-"""Base interfaces and command runners for executable system actions."""
+"""Base interfaces for executable system actions and OS backends."""
+
+from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import shutil
 import subprocess
 import sys
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
+
+if TYPE_CHECKING:
+    from src.settings.schema import ActionConfig
 
 _WARNED_BINARIES: set[str] = set()
 
@@ -57,3 +62,13 @@ class CommandAction(BaseAction):
             except OSError:
                 pass
         return self.label
+
+
+class ActionBackend(ABC):
+    """Interface for OS-specific action backends (e.g. omarchy, linux, windows)."""
+
+    name: str
+
+    @abstractmethod
+    def build_actions(self, action_cfg: ActionConfig) -> dict[str, BaseAction]:
+        """Creates the action registry supported by this OS backend."""

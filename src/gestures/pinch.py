@@ -1,24 +1,23 @@
 """Pinch family gesture recognizers (static pinch, pinch_wheel, and pinch_swipe)."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 import time
-from typing import TYPE_CHECKING, Any, Optional
+from typing import Any, Optional
 
-from gesture_control import config
-from gesture_control.gestures.base import BaseGesture
-from gesture_control.gestures.movements import (
+from src.core.types import GestureEvent, HandData
+from src.gestures.base import BaseGesture
+from src.gestures.movements import (
     SwipeMovementTracker,
     WheelMovementTracker,
 )
-from gesture_control.gestures.poses import (
+from src.gestures.poses import (
     compute_group_angle,
     is_exact_pinch,
     normalize_fingers,
     pinch_group_max_distance,
 )
-
-if TYPE_CHECKING:
-    from gesture_control.detector import DetectedHand
 
 
 @dataclass(slots=True)
@@ -40,8 +39,8 @@ class PinchGesture(BaseGesture):
     def __init__(
         self,
         fingers: Any = (1, 1, 0, 0, 0),
-        distance_threshold: float = config.PINCH_DISTANCE_THRESHOLD,
-        cooldown_sec: float = config.PINCH_COOLDOWN_SEC,
+        distance_threshold: float = 0.05,
+        cooldown_sec: float = 0.5,
     ) -> None:
         self.fingers: tuple[str, ...] = normalize_fingers(fingers)
         self.distance_threshold = distance_threshold
@@ -57,7 +56,7 @@ class PinchGesture(BaseGesture):
         if state := self._states.get(hand_label):
             state.is_pinched = False
 
-    def update(self, hand: "DetectedHand") -> tuple[bool, Optional[str]]:
+    def update(self, hand: HandData) -> tuple[bool, Optional[GestureEvent]]:
         """Evaluates exact multi-finger pinch pose and triggers on contact."""
         state = self._states.get(hand.label)
         if state is None or not hand.landmarks:
@@ -88,7 +87,7 @@ class PinchGesture(BaseGesture):
             return True, None
 
         state.last_trigger_ts = now
-        return True, "pinch"
+        return True, GestureEvent(hand_label=hand.label, name="pinch", fingers=self.fingers)
 
 
 class PinchWheelGesture(BaseGesture):
@@ -102,9 +101,9 @@ class PinchWheelGesture(BaseGesture):
     def __init__(
         self,
         fingers: Any = (1, 1, 1, 0, 0),
-        distance_threshold: float = config.PINCH_WHEEL_DISTANCE_THRESHOLD,
-        angle_threshold: float = config.WHEEL_ANGLE_THRESHOLD,
-        cooldown_sec: float = config.ACTION_COOLDOWN_SEC,
+        distance_threshold: float = 0.065,
+        angle_threshold: float = 0.26,
+        cooldown_sec: float = 0.12,
     ) -> None:
         self.fingers: tuple[str, ...] = normalize_fingers(fingers)
         self.distance_threshold = distance_threshold
@@ -118,7 +117,7 @@ class PinchWheelGesture(BaseGesture):
         """Resets the angular anchor when a hand leaves the frame."""
         self._tracker.reset(hand_label)
 
-    def update(self, hand: "DetectedHand") -> tuple[bool, Optional[str]]:
+    def update(self, hand: HandData) -> tuple[bool, Optional[GestureEvent]]:
         """Evaluates the exact pinch pose and angular rotation for a detected hand."""
         if not hand.landmarks:
             self.reset(hand.label)
@@ -133,7 +132,12 @@ class PinchWheelGesture(BaseGesture):
 
         current_angle = compute_group_angle(hand.landmarks, self.fingers)
         gesture_name = self.evaluate(hand.label, is_active, current_angle)
-        return True, gesture_name
+        event = (
+            GestureEvent(hand_label=hand.label, name=gesture_name, fingers=self.fingers)
+            if gesture_name is not None
+            else None
+        )
+        return True, event
 
     def evaluate(
         self, hand_label: str, is_active: bool, current_angle: float
@@ -152,9 +156,9 @@ class PinchSwipeGesture(BaseGesture):
     def __init__(
         self,
         fingers: Any = (1, 1, 0, 0, 0),
-        distance_threshold: float = config.PINCH_WHEEL_DISTANCE_THRESHOLD,
-        step_threshold: float = config.SWIPE_STEP_THRESHOLD,
-        cooldown_sec: float = config.ACTION_COOLDOWN_SEC,
+        distance_threshold: float = 0.065,
+        step_threshold: float = 0.035,
+        cooldown_sec: float = 0.12,
     ) -> None:
         self.fingers: tuple[str, ...] = normalize_fingers(fingers)
         self.distance_threshold = distance_threshold
@@ -168,7 +172,7 @@ class PinchSwipeGesture(BaseGesture):
         """Resets the 2D swipe anchor when a hand leaves the frame."""
         self._tracker.reset(hand_label)
 
-    def update(self, hand: "DetectedHand") -> tuple[bool, Optional[str]]:
+    def update(self, hand: HandData) -> tuple[bool, Optional[GestureEvent]]:
         """Evaluates the exact pinch pose and 2D swipe movement for a detected hand."""
         if not hand.landmarks:
             self.reset(hand.label)
@@ -180,7 +184,12 @@ class PinchSwipeGesture(BaseGesture):
         current_x = hand.landmarks[0].x
         current_y = hand.landmarks[0].y
         gesture_name = self.evaluate(hand.label, is_active, current_x, current_y)
-        return is_active, gesture_name
+        event = (
+            GestureEvent(hand_label=hand.label, name=gesture_name, fingers=self.fingers)
+            if gesture_name is not None
+            else None
+        )
+        return is_active, event
 
     def evaluate(
         self,

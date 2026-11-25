@@ -1,8 +1,10 @@
-"""Hand detection and landmark analysis module using MediaPipe Tasks."""
+"""MediaPipe Tasks HandLandmarker backend implementation."""
 
-from dataclasses import dataclass
+from __future__ import annotations
+
 from pathlib import Path
 import time
+from typing import Optional
 import urllib.request
 
 import mediapipe as mp
@@ -10,40 +12,27 @@ from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision
 import numpy as np
 
-from gesture_control import config
+from src.settings.schema import DetectorConfig
+from src.core.types import HandData, Landmark
+from src.detection.base import HandDetectorBackend
 
 
-@dataclass(slots=True)
-class DetectedHand:
-    """Processed state and landmark data for a single detected hand."""
+class MediaPipeHandDetector(HandDetectorBackend):
+    """Encapsulates MediaPipe HandLandmarker inference and converts output to HandData."""
 
-    label: str  # "Right" or "Left"
-    landmarks: list
-    is_gesture_active: bool
-    wrist_y: float
-
-
-class HandDetector:
-    """Encapsulates MediaPipe HandLandmarker inference and hand landmark extraction."""
-
-    def __init__(
-        self,
-        max_num_hands: int = config.MAX_NUM_HANDS,
-        min_detection_confidence: float = config.MIN_DETECTION_CONFIDENCE,
-        min_presence_confidence: float = config.MIN_PRESENCE_CONFIDENCE,
-        min_tracking_confidence: float = config.MIN_TRACKING_CONFIDENCE,
-        model_path: Path = config.MODEL_PATH,
-    ) -> None:
-        self.model_path = Path(model_path)
+    def __init__(self, detector_cfg: Optional[DetectorConfig] = None) -> None:
+        cfg = detector_cfg or DetectorConfig()
+        self.model_path = Path(cfg.model_path)
+        self.model_url = cfg.model_url
         self._ensure_model()
 
         options = vision.HandLandmarkerOptions(
             base_options=mp_python.BaseOptions(model_asset_path=str(self.model_path)),
             running_mode=vision.RunningMode.VIDEO,
-            num_hands=max_num_hands,
-            min_hand_detection_confidence=min_detection_confidence,
-            min_hand_presence_confidence=min_presence_confidence,
-            min_tracking_confidence=min_tracking_confidence,
+            num_hands=cfg.max_num_hands,
+            min_hand_detection_confidence=cfg.min_detection_confidence,
+            min_hand_presence_confidence=cfg.min_presence_confidence,
+            min_tracking_confidence=cfg.min_tracking_confidence,
         )
         self.landmarker = vision.HandLandmarker.create_from_options(options)
         self._last_timestamp_ms = 0
@@ -57,15 +46,15 @@ class HandDetector:
         self.model_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = self.model_path.with_suffix(".task.tmp")
         try:
-            urllib.request.urlretrieve(config.MODEL_URL, str(tmp_path))
+            urllib.request.urlretrieve(self.model_url, str(tmp_path))
             tmp_path.replace(self.model_path)
             print("Model downloaded successfully.")
         except Exception:
             tmp_path.unlink(missing_ok=True)
             raise
 
-    def detect(self, frame_rgb: np.ndarray) -> list[DetectedHand]:
-        """Runs hand landmark detection on an RGB frame and returns analyzed hands."""
+    def detect(self, frame_rgb: np.ndarray) -> list[HandData]:
+        """Runs hand landmark detection on an RGB frame and returns HandData objects."""
         mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=frame_rgb)
         timestamp_ms = max(int(time.monotonic() * 1000), self._last_timestamp_ms + 1)
         self._last_timestamp_ms = timestamp_ms
@@ -74,7 +63,7 @@ class HandDetector:
         if not result or not result.hand_landmarks:
             return []
 
-        hands: list[DetectedHand] = []
+        hands: list[HandData] = []
         seen_labels: set[str] = set()
 
         for idx, hand_landmarks in enumerate(result.hand_landmarks):
@@ -88,12 +77,15 @@ class HandDetector:
                 continue
             seen_labels.add(hand_label)
 
+            landmarks = tuple(
+                Landmark(x=float(lm.x), y=float(lm.y), z=float(getattr(lm, "z", 0.0)))
+                for lm in hand_landmarks
+            )
             hands.append(
-                DetectedHand(
+                HandData(
                     label=hand_label,
-                    landmarks=hand_landmarks,
-                    is_gesture_active=False,
-                    wrist_y=hand_landmarks[0].y,
+                    landmarks=landmarks,
+                    wrist_y=landmarks[0].y,
                 )
             )
 
@@ -104,9 +96,3 @@ class HandDetector:
         if getattr(self, "landmarker", None) is not None:
             self.landmarker.close()
             self.landmarker = None
-
-    def __enter__(self) -> "HandDetector":
-        return self
-
-    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
-        self.close()
