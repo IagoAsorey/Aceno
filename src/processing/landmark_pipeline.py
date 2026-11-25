@@ -9,7 +9,7 @@ from typing import Callable, Optional, Sequence
 
 from src.core.types import HandData, Landmark
 from src.processing.base import LandmarkProcessor
-from src.settings.schema import ProcessingConfig
+from src.config.schema import ProcessingConfig
 
 LandmarkProcessorFactory = Callable[[ProcessingConfig], LandmarkProcessor]
 

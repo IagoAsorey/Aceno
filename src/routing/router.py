@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from src.settings.schema import BindingRule
+from src.config.schema import BindingRule
 from src.core.types import GestureEvent
 from src.gestures.poses import normalize_fingers
 

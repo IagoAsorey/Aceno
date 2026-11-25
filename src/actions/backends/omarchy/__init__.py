@@ -14,7 +14,7 @@ from src.actions.backends.omarchy.brightness import BrightnessAction
 from src.actions.base import ActionBackend, BaseAction
 
 if TYPE_CHECKING:
-    from src.settings.schema import ActionConfig
+    from src.config.schema import ActionConfig
 
 
 class OmarchyActionBackend(ActionBackend):

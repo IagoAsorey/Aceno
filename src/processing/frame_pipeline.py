@@ -7,7 +7,7 @@ from typing import Any, Callable, Optional, Sequence
 
 from src.core.types import FrameData
 from src.processing.base import FrameProcessor
-from src.settings.schema import CameraConfig, ProcessingConfig
+from src.config.schema import CameraConfig, ProcessingConfig
 
 FrameProcessorFactory = Callable[[CameraConfig, ProcessingConfig], FrameProcessor]
 

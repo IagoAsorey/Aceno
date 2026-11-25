@@ -6,7 +6,7 @@ from typing import Optional
 
 from src.actions.backends.omarchy import OmarchyActionBackend
 from src.actions.base import ActionBackend, BaseAction
-from src.settings.schema import ActionConfig
+from src.config.schema import ActionConfig
 
 
 class ActionBackendRegistry:

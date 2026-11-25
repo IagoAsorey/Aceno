@@ -8,7 +8,7 @@ from typing import Callable, Optional, Sequence
 from src.actions.base import BaseAction
 from src.actions.registry import create_actions
 from src.camera.base import FrameSource
-from src.settings.schema import AppConfig
+from src.config.schema import AppConfig
 from src.core.types import ActionFeedback, FrameSnapshot, HandData
 from src.detection.base import HandDetectorBackend
 from src.gestures.base import BaseGesture

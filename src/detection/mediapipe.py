@@ -12,7 +12,7 @@ from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision
 import numpy as np
 
-from src.settings.schema import DetectorConfig
+from src.config.schema import DetectorConfig
 from src.core.types import HandData, Landmark
 from src.detection.base import HandDetectorBackend
 

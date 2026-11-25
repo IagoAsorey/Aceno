@@ -17,7 +17,7 @@ Gesture-System-Control/
 │   └── default.toml            # Centralized TOML settings and gesture bindings
 ├── src/
 │   ├── core/                   # Shared data contracts (types.py) and GestureEngine
-│   ├── settings/               # Typed schema and TOML config loader
+│   ├── config/                 # Typed schema and TOML config loader
 │   ├── camera/                 # FrameSource contract and OpenCVCamera
 │   ├── processing/             # Image frame and landmark post-processing pipelines
 │   ├── detection/              # HandDetectorBackend contract and MediaPipeHandDetector

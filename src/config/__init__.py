@@ -1,7 +1,7 @@
 """Configuration schema and TOML loader package."""
 
-from src.settings.loader import load_config
-from src.settings.schema import (
+from src.config.loader import load_config
+from src.config.schema import (
     BASE_DIR,
     DEFAULT_CONFIG_PATH,
     DEFAULT_MODEL_URL,

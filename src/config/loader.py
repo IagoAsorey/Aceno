@@ -6,7 +6,7 @@ from pathlib import Path
 import tomllib
 from typing import Any, Optional
 
-from src.settings.schema import (
+from src.config.schema import (
     BASE_DIR,
     DEFAULT_CONFIG_PATH,
     ActionConfig,

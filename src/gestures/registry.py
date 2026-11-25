@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Optional, Sequence
 
-from src.settings.schema import BindingRule, GestureConfig
+from src.config.schema import BindingRule, GestureConfig
 from src.gestures.base import BaseGesture
 from src.gestures.pinch import (
     PinchGesture,

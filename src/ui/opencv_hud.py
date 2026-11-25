@@ -8,7 +8,7 @@ from typing import Optional
 import cv2
 import numpy as np
 
-from src.settings.schema import UIConfig
+from src.config.schema import UIConfig
 from src.core.types import FrameSnapshot, HandData
 from src.ui.base import BaseVisualizer
 

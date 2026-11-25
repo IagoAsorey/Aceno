@@ -10,7 +10,7 @@ import cv2
 
 from src.camera.base import FrameSource
 from src.core.types import FrameData
-from src.settings.schema import CameraConfig
+from src.config.schema import CameraConfig
 
 
 class OpenCVCamera(FrameSource):

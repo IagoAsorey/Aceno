@@ -14,7 +14,7 @@ from src.actions import (
     create_actions,
 )
 from src.camera import FrameSource
-from src.settings import (
+from src.config import (
     DEFAULT_CONFIG_PATH,
     ActionConfig,
     AppConfig,

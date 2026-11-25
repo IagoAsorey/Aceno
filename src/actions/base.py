@@ -9,7 +9,7 @@ import sys
 from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
-    from src.settings.schema import ActionConfig
+    from src.config.schema import ActionConfig
 
 _WARNED_BINARIES: set[str] = set()
 
