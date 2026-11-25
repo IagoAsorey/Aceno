@@ -63,6 +63,29 @@ def _parse_bindings(raw_bindings: dict[str, Any]) -> dict[str, list[BindingRule]
     return parsed
 
 
+def _merge_toml_sections(
+    base_data: dict[str, Any], override_data: dict[str, Any]
+) -> dict[str, Any]:
+    """Merges top-level TOML tables so custom configs inherit unspecified defaults."""
+    merged: dict[str, Any] = dict(base_data)
+    for section in (
+        "camera",
+        "ui",
+        "detector",
+        "processing",
+        "gestures",
+        "actions",
+        "bindings",
+    ):
+        base_sec = base_data.get(section)
+        user_sec = override_data.get(section)
+        if isinstance(base_sec, dict) and isinstance(user_sec, dict):
+            merged[section] = {**base_sec, **user_sec}
+        elif section in override_data:
+            merged[section] = override_data[section]
+    return merged
+
+
 def load_config(path: Optional[Path | str] = None) -> AppConfig:
     """Loads and validates an AppConfig from a TOML file."""
     config_path = Path(path) if path is not None else DEFAULT_CONFIG_PATH
@@ -71,6 +94,14 @@ def load_config(path: Optional[Path | str] = None) -> AppConfig:
 
     with config_path.open("rb") as fh:
         data = tomllib.load(fh)
+
+    if (
+        config_path.resolve() != DEFAULT_CONFIG_PATH.resolve()
+        and DEFAULT_CONFIG_PATH.is_file()
+    ):
+        with DEFAULT_CONFIG_PATH.open("rb") as base_fh:
+            base_data = tomllib.load(base_fh)
+        data = _merge_toml_sections(base_data, data)
 
     cam_raw = data.get("camera", {})
     ui_raw = data.get("ui", {})

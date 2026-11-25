@@ -70,8 +70,8 @@ class ProcessingConfig:
     auto_gamma_max: float = 1.0
     clahe_clip_limit: float = 2.0
     clahe_tile_grid_size: int = 8
-    one_euro_min_cutoff: float = 1.5
-    one_euro_beta: float = 0.05
+    one_euro_min_cutoff: float = 2.0
+    one_euro_beta: float = 20.0
     one_euro_d_cutoff: float = 1.0
     ema_alpha: float = 0.45
     reference_palm_size: float = 0.18
