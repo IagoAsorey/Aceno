@@ -36,6 +36,11 @@ class GestureEngine:
         actions: dict[str, BaseAction],
         visualizer: Optional[BaseVisualizer] = None,
         hud_feedback_duration_sec: float = 0.4,
+        hand_missing_grace_frames: int = 3,
+        idle_fps: float = 5.0,
+        idle_timeout_sec: float = 10.0,
+        clock: Callable[[], float] = time.monotonic,
+        sleep_fn: Callable[[float], None] = time.sleep,
     ) -> None:
         self.camera = camera
         self.detector = detector
@@ -46,6 +51,14 @@ class GestureEngine:
         self.actions = actions
         self.visualizer = visualizer
         self.hud_feedback_duration_sec = hud_feedback_duration_sec
+        self.hand_missing_grace_frames = max(0, hand_missing_grace_frames)
+        self.idle_fps = idle_fps
+        self.idle_timeout_sec = idle_timeout_sec
+        self._clock = clock
+        self._sleep_fn = sleep_fn
+        self._missing_frames: dict[str, int] = {"Right": 0, "Left": 0}
+        self._last_hand_seen_ts: Optional[float] = None
+        self.is_idle: bool = False
         self.feedback: dict[str, ActionFeedback] = {
             "Right": ActionFeedback(),
             "Left": ActionFeedback(),
@@ -80,13 +93,17 @@ class GestureEngine:
                 if fb := self.feedback.get(hand.label):
                     fb.text = action_text
                     fb.color = action.color
-                    fb.timestamp = time.monotonic()
+                    fb.timestamp = self._clock()
 
         for label in ("Right", "Left"):
-            if label not in present_labels:
-                for gesture in self.gestures:
-                    gesture.reset(label)
-                self.landmark_pipeline.reset(label)
+            if label in present_labels:
+                self._missing_frames[label] = 0
+            else:
+                self._missing_frames[label] += 1
+                if self._missing_frames[label] > self.hand_missing_grace_frames:
+                    for gesture in self.gestures:
+                        gesture.reset(label)
+                    self.landmark_pipeline.reset(label)
 
         return active_hands, triggered_labels
 
@@ -98,6 +115,20 @@ class GestureEngine:
 
         frame = self.frame_pipeline.process(frame)
         hands = self.detector.detect(frame.rgb)
+
+        now = self._clock()
+        if hands:
+            self._last_hand_seen_ts = now
+            self.is_idle = False
+        else:
+            if self._last_hand_seen_ts is None:
+                self._last_hand_seen_ts = now
+            self.is_idle = (
+                self.idle_fps > 0
+                and self.idle_timeout_sec >= 0
+                and (now - self._last_hand_seen_ts) >= self.idle_timeout_sec
+            )
+
         active_hands, _ = self.process_hands(hands)
 
         if self.visualizer is not None:
@@ -121,12 +152,19 @@ class GestureEngine:
         return True
 
     def run(self, stop_check: Optional[Callable[[], bool]] = None) -> None:
-        """Runs the capture-process-detect-act loop until stop_check or EOF/exit."""
+        """Runs the capture-process-detect-act loop with adaptive idle throttling."""
+        self._last_hand_seen_ts = self._clock()
+        self.is_idle = False
         try:
             with self.camera, self.detector:
                 while not (stop_check is not None and stop_check()):
+                    step_start = self._clock()
                     if not self.step():
                         break
+                    if self.is_idle and self.idle_fps > 0:
+                        remaining = (1.0 / self.idle_fps) - (self._clock() - step_start)
+                        if remaining > 0:
+                            self._sleep_fn(remaining)
         finally:
             if self.visualizer is not None:
                 self.visualizer.close()
@@ -170,4 +208,7 @@ def build_engine(app_config: AppConfig) -> GestureEngine:
         actions=actions,
         visualizer=visualizer,
         hud_feedback_duration_sec=app_config.ui.hud_feedback_duration_sec,
+        hand_missing_grace_frames=app_config.gestures.dropout_grace_frames,
+        idle_fps=app_config.camera.idle_fps,
+        idle_timeout_sec=app_config.camera.idle_timeout_sec,
     )

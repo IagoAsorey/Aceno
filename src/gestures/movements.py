@@ -15,6 +15,7 @@ class _HoldState:
     active_since: Optional[float] = None
     has_triggered: bool = False
     last_trigger_ts: float = 0.0
+    inactive_frames: int = 0
 
 
 class HoldTriggerTracker:
@@ -25,10 +26,12 @@ class HoldTriggerTracker:
         event_name: str,
         hold_sec: float = 0.0,
         cooldown_sec: float = 0.5,
+        grace_frames: int = 3,
     ) -> None:
         self.event_name = event_name
         self.hold_sec = hold_sec
         self.cooldown_sec = cooldown_sec
+        self.grace_frames = max(0, grace_frames)
         self._states: dict[str, _HoldState] = {
             "Right": _HoldState(),
             "Left": _HoldState(),
@@ -39,6 +42,7 @@ class HoldTriggerTracker:
         if state := self._states.get(hand_label):
             state.active_since = None
             state.has_triggered = False
+            state.inactive_frames = 0
 
     def evaluate(self, hand_label: str, is_active: bool) -> Optional[str]:
         """Evaluates hold duration and returns `event_name` once per activation."""
@@ -47,10 +51,13 @@ class HoldTriggerTracker:
             return None
 
         if not is_active:
-            state.active_since = None
-            state.has_triggered = False
+            state.inactive_frames += 1
+            if state.inactive_frames > self.grace_frames:
+                state.active_since = None
+                state.has_triggered = False
             return None
 
+        state.inactive_frames = 0
         now = time.monotonic()
         if state.active_since is None:
             state.active_since = now
@@ -75,6 +82,7 @@ class _WheelState:
 
     anchor_angle: Optional[float] = None
     last_trigger_ts: float = 0.0
+    inactive_frames: int = 0
 
 
 class WheelMovementTracker:
@@ -85,10 +93,12 @@ class WheelMovementTracker:
         prefix: str,
         angle_threshold: float = 0.26,
         cooldown_sec: float = 0.12,
+        grace_frames: int = 3,
     ) -> None:
         self.prefix = prefix
         self.angle_threshold = angle_threshold
         self.cooldown_sec = cooldown_sec
+        self.grace_frames = max(0, grace_frames)
         self._tracks: dict[str, _WheelState] = {
             "Right": _WheelState(),
             "Left": _WheelState(),
@@ -98,6 +108,7 @@ class WheelMovementTracker:
         """Resets angular anchor for the specified hand."""
         if track := self._tracks.get(hand_label):
             track.anchor_angle = None
+            track.inactive_frames = 0
 
     def evaluate(
         self, hand_label: str, is_active: bool, current_angle: float
@@ -108,9 +119,12 @@ class WheelMovementTracker:
             return None
 
         if not is_active:
-            track.anchor_angle = None
+            track.inactive_frames += 1
+            if track.inactive_frames > self.grace_frames:
+                track.anchor_angle = None
             return None
 
+        track.inactive_frames = 0
         if track.anchor_angle is None:
             track.anchor_angle = current_angle
             return None
@@ -139,6 +153,7 @@ class _SwipeState:
     anchor_x: Optional[float] = None
     anchor_y: Optional[float] = None
     last_trigger_ts: float = 0.0
+    inactive_frames: int = 0
 
 
 class SwipeMovementTracker:
@@ -149,10 +164,12 @@ class SwipeMovementTracker:
         prefix: str,
         step_threshold: float = 0.035,
         cooldown_sec: float = 0.12,
+        grace_frames: int = 3,
     ) -> None:
         self.prefix = prefix
         self.step_threshold = step_threshold
         self.cooldown_sec = cooldown_sec
+        self.grace_frames = max(0, grace_frames)
         self._tracks: dict[str, _SwipeState] = {
             "Right": _SwipeState(),
             "Left": _SwipeState(),
@@ -163,6 +180,7 @@ class SwipeMovementTracker:
         if track := self._tracks.get(hand_label):
             track.anchor_x = None
             track.anchor_y = None
+            track.inactive_frames = 0
 
     def evaluate(
         self,
@@ -178,10 +196,13 @@ class SwipeMovementTracker:
             return None
 
         if not is_active:
-            track.anchor_x = None
-            track.anchor_y = None
+            track.inactive_frames += 1
+            if track.inactive_frames > self.grace_frames:
+                track.anchor_x = None
+                track.anchor_y = None
             return None
 
+        track.inactive_frames = 0
         if track.anchor_x is None or track.anchor_y is None:
             track.anchor_x = current_x
             track.anchor_y = current_y

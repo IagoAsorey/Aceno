@@ -95,6 +95,10 @@ def load_config(path: Optional[Path | str] = None) -> AppConfig:
         fourcc=str(cam_raw.get("fourcc", camera_defaults.fourcc)),
         buffer_size=int(cam_raw.get("buffer_size", camera_defaults.buffer_size)),
         use_v4l2=bool(cam_raw.get("use_v4l2", camera_defaults.use_v4l2)),
+        idle_fps=float(cam_raw.get("idle_fps", camera_defaults.idle_fps)),
+        idle_timeout_sec=float(
+            cam_raw.get("idle_timeout_sec", camera_defaults.idle_timeout_sec)
+        ),
     )
     ui = UIConfig(
         show_preview=bool(ui_raw.get("show_preview", ui_defaults.show_preview)),
@@ -225,6 +229,9 @@ def load_config(path: Optional[Path | str] = None) -> AppConfig:
         ),
         pose_cooldown_sec=float(
             gest_raw.get("pose_cooldown_sec", gesture_defaults.pose_cooldown_sec)
+        ),
+        dropout_grace_frames=int(
+            gest_raw.get("dropout_grace_frames", gesture_defaults.dropout_grace_frames)
         ),
     )
     actions = ActionConfig(

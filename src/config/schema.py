@@ -25,6 +25,8 @@ class CameraConfig:
     fourcc: str = "MJPG"
     buffer_size: int = 1
     use_v4l2: bool = True
+    idle_fps: float = 5.0
+    idle_timeout_sec: float = 10.0
 
 
 @dataclass(slots=True)
@@ -89,6 +91,7 @@ class GestureConfig:
     pinch_cooldown_sec: float = 0.5
     pose_hold_duration_sec: float = 0.15
     pose_cooldown_sec: float = 0.5
+    dropout_grace_frames: int = 3
 
 
 @dataclass(slots=True)

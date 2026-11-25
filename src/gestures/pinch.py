@@ -104,6 +104,7 @@ class PinchWheelGesture(BaseGesture):
         distance_threshold: float = 0.065,
         angle_threshold: float = 0.26,
         cooldown_sec: float = 0.12,
+        grace_frames: int = 3,
     ) -> None:
         self.fingers: tuple[str, ...] = normalize_fingers(fingers)
         self.distance_threshold = distance_threshold
@@ -111,6 +112,7 @@ class PinchWheelGesture(BaseGesture):
             prefix="pinch",
             angle_threshold=angle_threshold,
             cooldown_sec=cooldown_sec,
+            grace_frames=grace_frames,
         )
 
     def reset(self, hand_label: str) -> None:
@@ -128,7 +130,7 @@ class PinchWheelGesture(BaseGesture):
             hand.landmarks, hand.label, self.fingers, dist_thresh
         )
         if not is_active:
-            self.reset(hand.label)
+            self._tracker.evaluate(hand.label, False, 0.0)
             return False, None
 
         current_angle = compute_group_angle(hand.landmarks, self.fingers)
@@ -160,6 +162,7 @@ class PinchSwipeGesture(BaseGesture):
         distance_threshold: float = 0.065,
         step_threshold: float = 0.035,
         cooldown_sec: float = 0.12,
+        grace_frames: int = 3,
     ) -> None:
         self.fingers: tuple[str, ...] = normalize_fingers(fingers)
         self.distance_threshold = distance_threshold
@@ -167,6 +170,7 @@ class PinchSwipeGesture(BaseGesture):
             prefix="pinch",
             step_threshold=step_threshold,
             cooldown_sec=cooldown_sec,
+            grace_frames=grace_frames,
         )
 
     def reset(self, hand_label: str) -> None:

@@ -32,6 +32,7 @@ class PoseGesture(BaseGesture):
         hold_sec: float = 0.15,
         cooldown_sec: float = 0.5,
         pinch_exclusion_threshold: float = 0.05,
+        grace_frames: int = 3,
     ) -> None:
         self.fingers: tuple[str, ...] = normalize_fingers(fingers)
         self.pinch_exclusion_threshold = pinch_exclusion_threshold
@@ -39,6 +40,7 @@ class PoseGesture(BaseGesture):
             event_name="pose",
             hold_sec=hold_sec,
             cooldown_sec=cooldown_sec,
+            grace_frames=grace_frames,
         )
 
     def reset(self, hand_label: str) -> None:
@@ -80,6 +82,7 @@ class PoseWheelGesture(BaseGesture):
         angle_threshold: float = 0.26,
         cooldown_sec: float = 0.12,
         pinch_exclusion_threshold: float = 0.05,
+        grace_frames: int = 3,
     ) -> None:
         self.fingers: tuple[str, ...] = normalize_fingers(fingers)
         self.pinch_exclusion_threshold = pinch_exclusion_threshold
@@ -87,6 +90,7 @@ class PoseWheelGesture(BaseGesture):
             prefix="pose",
             angle_threshold=angle_threshold,
             cooldown_sec=cooldown_sec,
+            grace_frames=grace_frames,
         )
 
     def reset(self, hand_label: str) -> None:
@@ -106,7 +110,7 @@ class PoseWheelGesture(BaseGesture):
             pinch_exclusion_threshold=self.pinch_exclusion_threshold * hand.scale,
         )
         if not is_active:
-            self.reset(hand.label)
+            self._tracker.evaluate(hand.label, False, 0.0)
             return False, None
 
         current_angle = compute_group_angle(hand.landmarks, self.fingers)
@@ -138,6 +142,7 @@ class PoseSwipeGesture(BaseGesture):
         step_threshold: float = 0.035,
         cooldown_sec: float = 0.12,
         pinch_exclusion_threshold: float = 0.05,
+        grace_frames: int = 3,
     ) -> None:
         self.fingers: tuple[str, ...] = normalize_fingers(fingers)
         self.pinch_exclusion_threshold = pinch_exclusion_threshold
@@ -145,6 +150,7 @@ class PoseSwipeGesture(BaseGesture):
             prefix="pose",
             step_threshold=step_threshold,
             cooldown_sec=cooldown_sec,
+            grace_frames=grace_frames,
         )
 
     def reset(self, hand_label: str) -> None:

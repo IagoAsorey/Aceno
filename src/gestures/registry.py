@@ -71,6 +71,7 @@ class GestureRegistry:
                 distance_threshold=cfg.pinch_wheel_distance_threshold,
                 angle_threshold=cfg.wheel_angle_threshold,
                 cooldown_sec=cfg.action_cooldown_sec,
+                grace_frames=cfg.dropout_grace_frames,
             ),
         )
         self.register(
@@ -87,6 +88,7 @@ class GestureRegistry:
                 distance_threshold=cfg.pinch_wheel_distance_threshold,
                 step_threshold=cfg.swipe_step_threshold,
                 cooldown_sec=cfg.action_cooldown_sec,
+                grace_frames=cfg.dropout_grace_frames,
             ),
         )
         self.register(
@@ -108,6 +110,7 @@ class GestureRegistry:
                 angle_threshold=cfg.wheel_angle_threshold,
                 cooldown_sec=cfg.action_cooldown_sec,
                 pinch_exclusion_threshold=cfg.pinch_distance_threshold,
+                grace_frames=cfg.dropout_grace_frames,
             ),
         )
         self.register(
@@ -124,6 +127,7 @@ class GestureRegistry:
                 step_threshold=cfg.swipe_step_threshold,
                 cooldown_sec=cfg.action_cooldown_sec,
                 pinch_exclusion_threshold=cfg.pinch_distance_threshold,
+                grace_frames=cfg.dropout_grace_frames,
             ),
         )
         self.register(
@@ -135,6 +139,7 @@ class GestureRegistry:
                 hold_sec=cfg.pose_hold_duration_sec,
                 cooldown_sec=cfg.pose_cooldown_sec,
                 pinch_exclusion_threshold=cfg.pinch_distance_threshold,
+                grace_frames=cfg.dropout_grace_frames,
             ),
         )
 
