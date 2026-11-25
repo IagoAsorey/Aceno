@@ -54,6 +54,7 @@ class GestureEngine:
     def process_hands(self, hands: list[HandData]) -> tuple[set[str], list[str]]:
         """Runs landmark post-processing, evaluates gestures, and dispatches routed actions."""
         processed_hands = self.landmark_pipeline.process(hands)
+        hands[:] = processed_hands
         active_hands: set[str] = set()
         triggered_labels: list[str] = []
         present_labels = {hand.label for hand in processed_hands}
@@ -144,10 +145,13 @@ def build_engine(app_config: AppConfig) -> GestureEngine:
     camera = OpenCVCamera(app_config.camera)
     detector = MediaPipeHandDetector(app_config.detector)
     frame_pipeline = build_frame_pipeline(
-        app_config.processing.frame_processors, app_config.camera
+        app_config.processing.frame_processors,
+        app_config.camera,
+        app_config.processing,
     )
     landmark_pipeline = build_landmark_pipeline(
-        app_config.processing.landmark_processors
+        app_config.processing.landmark_processors,
+        app_config.processing,
     )
     gestures = GestureRegistry().build_for_bindings(
         app_config.bindings, app_config.gestures

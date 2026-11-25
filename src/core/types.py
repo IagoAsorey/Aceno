@@ -53,6 +53,7 @@ class HandData:
     label: str  # "Right" or "Left"
     landmarks: tuple[Landmark, ...]
     wrist_y: float = 0.0
+    scale: float = 1.0
 
 
 @dataclass(slots=True)

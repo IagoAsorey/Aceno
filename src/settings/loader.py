@@ -91,6 +91,10 @@ def load_config(path: Optional[Path | str] = None) -> AppConfig:
         index=int(cam_raw.get("index", camera_defaults.index)),
         width=int(cam_raw.get("width", camera_defaults.width)),
         height=int(cam_raw.get("height", camera_defaults.height)),
+        fps=int(cam_raw.get("fps", camera_defaults.fps)),
+        fourcc=str(cam_raw.get("fourcc", camera_defaults.fourcc)),
+        buffer_size=int(cam_raw.get("buffer_size", camera_defaults.buffer_size)),
+        use_v4l2=bool(cam_raw.get("use_v4l2", camera_defaults.use_v4l2)),
     )
     ui = UIConfig(
         show_preview=bool(ui_raw.get("show_preview", ui_defaults.show_preview)),
@@ -134,6 +138,60 @@ def load_config(path: Optional[Path | str] = None) -> AppConfig:
             for x in proc_raw.get(
                 "landmark_processors", processing_defaults.landmark_processors
             )
+        ),
+        inference_width=int(
+            proc_raw.get("inference_width", processing_defaults.inference_width)
+        ),
+        inference_height=int(
+            proc_raw.get("inference_height", processing_defaults.inference_height)
+        ),
+        auto_gamma_target_luma=float(
+            proc_raw.get(
+                "auto_gamma_target_luma", processing_defaults.auto_gamma_target_luma
+            )
+        ),
+        auto_gamma_low_luma_threshold=float(
+            proc_raw.get(
+                "auto_gamma_low_luma_threshold",
+                processing_defaults.auto_gamma_low_luma_threshold,
+            )
+        ),
+        auto_gamma_min=float(
+            proc_raw.get("auto_gamma_min", processing_defaults.auto_gamma_min)
+        ),
+        auto_gamma_max=float(
+            proc_raw.get("auto_gamma_max", processing_defaults.auto_gamma_max)
+        ),
+        clahe_clip_limit=float(
+            proc_raw.get("clahe_clip_limit", processing_defaults.clahe_clip_limit)
+        ),
+        clahe_tile_grid_size=int(
+            proc_raw.get(
+                "clahe_tile_grid_size", processing_defaults.clahe_tile_grid_size
+            )
+        ),
+        one_euro_min_cutoff=float(
+            proc_raw.get(
+                "one_euro_min_cutoff", processing_defaults.one_euro_min_cutoff
+            )
+        ),
+        one_euro_beta=float(
+            proc_raw.get("one_euro_beta", processing_defaults.one_euro_beta)
+        ),
+        one_euro_d_cutoff=float(
+            proc_raw.get("one_euro_d_cutoff", processing_defaults.one_euro_d_cutoff)
+        ),
+        ema_alpha=float(proc_raw.get("ema_alpha", processing_defaults.ema_alpha)),
+        reference_palm_size=float(
+            proc_raw.get(
+                "reference_palm_size", processing_defaults.reference_palm_size
+            )
+        ),
+        min_hand_scale=float(
+            proc_raw.get("min_hand_scale", processing_defaults.min_hand_scale)
+        ),
+        max_hand_scale=float(
+            proc_raw.get("max_hand_scale", processing_defaults.max_hand_scale)
         ),
     )
     gestures = GestureConfig(

@@ -21,6 +21,10 @@ class CameraConfig:
     index: int = 0
     width: int = 640
     height: int = 480
+    fps: int = 30
+    fourcc: str = "MJPG"
+    buffer_size: int = 1
+    use_v4l2: bool = True
 
 
 @dataclass(slots=True)
@@ -49,8 +53,28 @@ class DetectorConfig:
 class ProcessingConfig:
     """Image frame and landmark post-processing pipeline configuration."""
 
-    frame_processors: tuple[str, ...] = ("resize",)
-    landmark_processors: tuple[str, ...] = ()
+    frame_processors: tuple[str, ...] = (
+        "resize",
+        "inference_resize",
+        "auto_gamma",
+        "clahe",
+    )
+    landmark_processors: tuple[str, ...] = ("one_euro", "hand_scale")
+    inference_width: int = 320
+    inference_height: int = 240
+    auto_gamma_target_luma: float = 115.0
+    auto_gamma_low_luma_threshold: float = 85.0
+    auto_gamma_min: float = 0.45
+    auto_gamma_max: float = 1.0
+    clahe_clip_limit: float = 2.0
+    clahe_tile_grid_size: int = 8
+    one_euro_min_cutoff: float = 1.5
+    one_euro_beta: float = 0.05
+    one_euro_d_cutoff: float = 1.0
+    ema_alpha: float = 0.45
+    reference_palm_size: float = 0.18
+    min_hand_scale: float = 0.4
+    max_hand_scale: float = 2.5
 
 
 @dataclass(slots=True)

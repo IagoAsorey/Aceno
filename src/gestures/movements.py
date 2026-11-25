@@ -170,6 +170,7 @@ class SwipeMovementTracker:
         is_active: bool,
         current_x: float,
         current_y: float,
+        scale: float = 1.0,
     ) -> Optional[str]:
         """Evaluates 2D displacement and returns '<prefix>_swipe_up/down/left/right' or None."""
         track = self._tracks.get(hand_label)
@@ -191,8 +192,9 @@ class SwipeMovementTracker:
         # - Moving upward decreases Y -> delta_y > 0
         delta_x = track.anchor_x - current_x
         delta_y = track.anchor_y - current_y
+        effective_threshold = self.step_threshold * scale
 
-        if max(abs(delta_x), abs(delta_y)) < self.step_threshold:
+        if max(abs(delta_x), abs(delta_y)) < effective_threshold:
             return None
 
         now = time.monotonic()

@@ -55,7 +55,7 @@ class PoseGesture(BaseGesture):
             hand.landmarks,
             hand.label,
             self.fingers,
-            pinch_exclusion_threshold=self.pinch_exclusion_threshold,
+            pinch_exclusion_threshold=self.pinch_exclusion_threshold * hand.scale,
         )
         gesture_name = self._tracker.evaluate(hand.label, is_active)
         event = (
@@ -103,7 +103,7 @@ class PoseWheelGesture(BaseGesture):
             hand.landmarks,
             hand.label,
             self.fingers,
-            pinch_exclusion_threshold=self.pinch_exclusion_threshold,
+            pinch_exclusion_threshold=self.pinch_exclusion_threshold * hand.scale,
         )
         if not is_active:
             self.reset(hand.label)
@@ -161,11 +161,13 @@ class PoseSwipeGesture(BaseGesture):
             hand.landmarks,
             hand.label,
             self.fingers,
-            pinch_exclusion_threshold=self.pinch_exclusion_threshold,
+            pinch_exclusion_threshold=self.pinch_exclusion_threshold * hand.scale,
         )
         current_x = hand.landmarks[0].x
         current_y = hand.landmarks[0].y
-        gesture_name = self.evaluate(hand.label, is_active, current_x, current_y)
+        gesture_name = self.evaluate(
+            hand.label, is_active, current_x, current_y, scale=hand.scale
+        )
         event = (
             GestureEvent(hand_label=hand.label, name=gesture_name, fingers=self.fingers)
             if gesture_name is not None
@@ -179,6 +181,9 @@ class PoseSwipeGesture(BaseGesture):
         is_active: bool,
         current_x: float,
         current_y: float,
+        scale: float = 1.0,
     ) -> Optional[str]:
         """Evaluates 2D movement and returns 'pose_swipe_up/down/left/right' or None."""
-        return self._tracker.evaluate(hand_label, is_active, current_x, current_y)
+        return self._tracker.evaluate(
+            hand_label, is_active, current_x, current_y, scale=scale
+        )

@@ -62,22 +62,22 @@ class PinchGesture(BaseGesture):
         if state is None or not hand.landmarks:
             return False, None
 
+        dist_thresh = self.distance_threshold * hand.scale
+        rel_thresh = self.release_threshold * hand.scale
+
         if state.is_pinched:
             # Hysteresis: stay in pinched state until the active fingers separate
-            if (
-                pinch_group_max_distance(hand.landmarks, self.fingers)
-                > self.release_threshold
-            ):
+            if pinch_group_max_distance(hand.landmarks, self.fingers) > rel_thresh:
                 state.is_pinched = False
                 return False, None
             # If an extra finger joins while holding, mark pose inactive without re-arming
             is_still_exact = is_exact_pinch(
-                hand.landmarks, hand.label, self.fingers, self.release_threshold
+                hand.landmarks, hand.label, self.fingers, rel_thresh
             )
             return is_still_exact, None
 
         if not is_exact_pinch(
-            hand.landmarks, hand.label, self.fingers, self.distance_threshold
+            hand.landmarks, hand.label, self.fingers, dist_thresh
         ):
             return False, None
 
@@ -123,8 +123,9 @@ class PinchWheelGesture(BaseGesture):
             self.reset(hand.label)
             return False, None
 
+        dist_thresh = self.distance_threshold * hand.scale
         is_active = is_exact_pinch(
-            hand.landmarks, hand.label, self.fingers, self.distance_threshold
+            hand.landmarks, hand.label, self.fingers, dist_thresh
         )
         if not is_active:
             self.reset(hand.label)
@@ -178,12 +179,15 @@ class PinchSwipeGesture(BaseGesture):
             self.reset(hand.label)
             return False, None
 
+        dist_thresh = self.distance_threshold * hand.scale
         is_active = is_exact_pinch(
-            hand.landmarks, hand.label, self.fingers, self.distance_threshold
+            hand.landmarks, hand.label, self.fingers, dist_thresh
         )
         current_x = hand.landmarks[0].x
         current_y = hand.landmarks[0].y
-        gesture_name = self.evaluate(hand.label, is_active, current_x, current_y)
+        gesture_name = self.evaluate(
+            hand.label, is_active, current_x, current_y, scale=hand.scale
+        )
         event = (
             GestureEvent(hand_label=hand.label, name=gesture_name, fingers=self.fingers)
             if gesture_name is not None
@@ -197,6 +201,9 @@ class PinchSwipeGesture(BaseGesture):
         is_active: bool,
         current_x: float,
         current_y: float,
+        scale: float = 1.0,
     ) -> Optional[str]:
         """Evaluates 2D displacement and returns 'pinch_swipe_up/down/left/right' or None."""
-        return self._tracker.evaluate(hand_label, is_active, current_x, current_y)
+        return self._tracker.evaluate(
+            hand_label, is_active, current_x, current_y, scale=scale
+        )
