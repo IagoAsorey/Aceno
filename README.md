@@ -1,48 +1,40 @@
 # Gesture System Control
 
-Control your Linux system volume and display brightness using real-time hand gestures via your webcam, powered by **OpenCV** and **MediaPipe Tasks** (`HandLandmarker`).
+Control your Linux system volume, display brightness, and media playback using real-time hand gestures via your webcam, powered by **OpenCV** and **MediaPipe Tasks** (`HandLandmarker`).
 
 ## Features
 
-- **Right Hand (Volume Control):** Move a closed fist up or down to increase or decrease system audio volume via `omarchy-audio-output-volume`.
-- **Left Hand (Brightness Control):** Move a closed fist up or down to increase or decrease display brightness via `omarchy-brightness-display`.
-- **Thumb + Index Pinch (Play / Pause):** Touch your thumb and index fingertips together to toggle media playback via `omarchy-shell media playPause`.
-- **Palm & Fist Safety Lock:** Actions only trigger when your palm faces the camera, preventing accidental triggers.
-- **Smooth Anchor-Based Tracking & Native OSD:** Continuous vertical movement tracking with configurable step thresholds and cooldowns, triggering your desktop's native OSD.
-- **Modular Preview Architecture:** Optional real-time OpenCV visualization window (`--preview` / `--no-preview`) decoupled from core detection so the application can run lightweight in the background.
+- **Symmetric `pinch` & `pose` Gesture Families:** Both pinch grips (`1` = touched, `0` = separated) and extended-finger poses (`1` = extended, `0` = folded) support static triggers, rotary `wheel` control, and 4-way `swipe` control.
+- **External TOML Configuration (`config/default.toml`):** Remap hands, finger bitmasks (`[thumb, index, middle, ring, pinky]`), thresholds, and processing pipelines without editing Python code.
+- **Layered Modular Architecture:** Camera capture, image/landmark processing, hand detection, gesture recognition, routing, OS action backends (`omarchy`), and OpenCV HUD rendering are decoupled behind explicit contracts.
+- **Headless or Preview Mode:** Optional real-time OpenCV visualization window (`--preview` / `--no-preview`) decoupled from detection and OS actions.
 
 ## Project Structure
 
 ```text
 Gesture-System-Control/
-├── gesture_control/
-│   ├── actions/
-│   │   ├── __init__.py       # Action registry and exports
-│   │   ├── base.py           # BaseAction and CommandAction interfaces
-│   │   ├── brightness.py     # Display brightness actions
-│   │   ├── media.py          # Media playback (play/pause) actions
-│   │   └── volume.py         # System audio volume actions
-│   ├── gestures/
-│   │   ├── __init__.py       # Gesture exports
-│   │   ├── base.py           # BaseGesture interface
-│   │   ├── fist_vertical.py  # Vertical closed-fist movement recognizer
-│   │   ├── pinch.py          # Thumb-index pinch gesture recognizer
-│   │   └── poses.py          # Static hand pose evaluation (palm-fist & pinch checks)
-│   ├── __init__.py           # Package exports
-│   ├── config.py             # Centralized configuration, thresholds, and gesture bindings
-│   ├── controller.py         # Gesture-to-action router and HUD feedback state
-│   ├── detector.py           # MediaPipe HandLandmarker wrapper
-│   └── visualizer.py         # Optional OpenCV HUD and skeletal rendering
-├── models/               # Auto-downloaded MediaPipe .task model bundle (gitignored)
-├── main.py               # CLI entry point and main application loop
-├── pyproject.toml        # Standard PEP 621 project metadata and dependencies
-└── README.md             # Project documentation
+├── config/
+│   └── default.toml            # Centralized TOML settings and gesture bindings
+├── src/
+│   ├── core/                   # Shared data contracts (types.py) and GestureEngine
+│   ├── settings/               # Typed schema and TOML config loader
+│   ├── camera/                 # FrameSource contract and OpenCVCamera
+│   ├── processing/             # Image frame and landmark post-processing pipelines
+│   ├── detection/              # HandDetectorBackend contract and MediaPipeHandDetector
+│   ├── gestures/               # Pinch & Pose recognizers, movement trackers, GestureRegistry
+│   ├── routing/                # GestureRouter mapping events to action names
+│   ├── actions/                # ActionBackendRegistry and OS backends (backends/omarchy/)
+│   └── ui/                     # BaseVisualizer contract and OpenCVVisualizer HUD
+├── models/                     # Auto-downloaded MediaPipe .task model bundle (gitignored)
+├── main.py                     # CLI entry point
+├── pyproject.toml              # PEP 621 project metadata and dependencies
+└── README.md                   # Project documentation
 ```
 
 ## Requirements
 
-- Linux with Omarchy utilities (`omarchy-audio-output-volume` and `omarchy-brightness-display`)
-- Python 3.10+
+- Linux with Omarchy utilities (`omarchy-audio-output-volume`, `omarchy-brightness-display`, `omarchy-shell`)
+- Python 3.11+
 - Webcam
 
 ## Installation
@@ -64,14 +56,14 @@ pip install -e .
   gesture-control --preview
   # or: python main.py --preview
   ```
-  *(Preview is enabled by default in `gesture_control/config.py`. Press `ESC` or `q` inside the window to exit).*
+  *(Preview is enabled by default in `config/default.toml`. Press `ESC` or `q` inside the window to exit).*
 
 - **Background / Headless Mode (no GUI window):**
   ```bash
   gesture-control --no-preview
   ```
 
-- **Select a Different Camera Device:**
+- **Select a Different Camera Device or Custom Config:**
   ```bash
-  gesture-control --camera 1
+  gesture-control --camera 1 --config path/to/custom.toml
   ```

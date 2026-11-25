@@ -1,30 +1,27 @@
 """Entry point for the Gesture System Control application."""
 
+from __future__ import annotations
+
 import argparse
+from pathlib import Path
 import signal
 import sys
 
-import cv2
-
-from gesture_control import (
-    HandDetector,
-    SystemController,
-    Visualizer,
-    config,
-)
+from src.settings import DEFAULT_CONFIG_PATH, load_config
+from src.core.engine import build_engine
 
 
 def parse_args() -> argparse.Namespace:
     """Parses command-line arguments."""
     parser = argparse.ArgumentParser(
-        description="Real-time hand gesture control for system volume and display brightness."
+        description="Real-time hand gesture control for system volume, brightness, and media."
     )
     preview_group = parser.add_mutually_exclusive_group()
     preview_group.add_argument(
         "--preview",
         dest="preview",
         action="store_true",
-        help="Show the real-time camera preview window (enabled by default in development).",
+        help="Show the real-time camera preview window.",
     )
     preview_group.add_argument(
         "--no-preview",
@@ -33,28 +30,37 @@ def parse_args() -> argparse.Namespace:
         action="store_false",
         help="Run in the background without opening a camera preview window.",
     )
-    parser.set_defaults(preview=config.SHOW_PREVIEW)
+    parser.set_defaults(preview=None)
 
     parser.add_argument(
         "--camera",
         type=int,
-        default=config.CAMERA_INDEX,
-        help=f"Video capture device index (default: {config.CAMERA_INDEX}).",
+        default=None,
+        help="Override video capture device index from configuration.",
+    )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=DEFAULT_CONFIG_PATH,
+        help=f"Path to TOML configuration file (default: {DEFAULT_CONFIG_PATH}).",
     )
     return parser.parse_args()
 
 
 def main() -> None:
-    """Runs the main video capture, hand detection, and system control loop."""
+    """Loads configuration, applies CLI overrides, and runs the GestureEngine."""
     args = parse_args()
 
-    cap = cv2.VideoCapture(args.camera)
-    if not cap.isOpened():
-        print(f"Error: Could not open video camera (index {args.camera}).", file=sys.stderr)
+    try:
+        app_config = load_config(args.config)
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"Configuration error: {exc}", file=sys.stderr)
         sys.exit(1)
 
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, config.FRAME_WIDTH)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, config.FRAME_HEIGHT)
+    if args.preview is not None:
+        app_config.ui.show_preview = args.preview
+    if args.camera is not None:
+        app_config.camera.index = args.camera
 
     should_stop = False
 
@@ -68,50 +74,19 @@ def main() -> None:
     if hasattr(signal, "SIGCHLD"):
         signal.signal(signal.SIGCHLD, signal.SIG_IGN)
 
-    controller = SystemController()
-    visualizer = Visualizer() if args.preview else None
-
     mode_str = (
         "with preview window (press ESC or 'q' to exit)"
-        if args.preview
+        if app_config.ui.show_preview
         else "in headless background mode"
     )
     print(f"Gesture System Control started {mode_str}.")
 
     try:
-        with HandDetector() as detector:
-            while not should_stop:
-                ret, frame = cap.read()
-                if not ret:
-                    print("Warning: Failed to read frame from camera.", file=sys.stderr)
-                    break
-
-                # Resize only if the camera driver ignored the requested dimensions
-                if (
-                    frame.shape[1] != config.FRAME_WIDTH
-                    or frame.shape[0] != config.FRAME_HEIGHT
-                ):
-                    frame = cv2.resize(frame, (config.FRAME_WIDTH, config.FRAME_HEIGHT))
-
-                frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                detected_hands = detector.detect(frame_rgb)
-
-                present_labels = {hand.label for hand in detected_hands}
-                for hand in detected_hands:
-                    controller.process_hand(hand)
-
-                for label in ("Right", "Left"):
-                    if label not in present_labels:
-                        controller.reset_hand(label)
-
-                if visualizer is not None and visualizer.render(
-                    frame, detected_hands, controller
-                ):
-                    break
-    finally:
-        cap.release()
-        if visualizer is not None:
-            visualizer.close()
+        engine = build_engine(app_config)
+        engine.run(stop_check=lambda: should_stop)
+    except RuntimeError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
