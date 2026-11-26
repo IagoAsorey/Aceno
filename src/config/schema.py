@@ -94,6 +94,15 @@ class GestureConfig:
     dropout_grace_frames: int = 3
 
 
+@dataclass(frozen=True, slots=True)
+class CustomActionSpec:
+    """User-defined CLI action declared in TOML under [actions.custom.<name>]."""
+
+    command: tuple[str, ...]
+    label: str = ""
+    color: tuple[int, int, int] = (200, 200, 255)
+
+
 @dataclass(slots=True)
 class ActionConfig:
     """System action backend and step size configuration."""
@@ -101,6 +110,7 @@ class ActionConfig:
     backend: str = "omarchy"
     volume_step: int = 10
     brightness_step: int = 10
+    custom: dict[str, CustomActionSpec] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +120,7 @@ class BindingRule:
     gesture: str
     action: str
     fingers: Optional[tuple[str, ...]] = None
+    invert: bool = False
 
 
 @dataclass(slots=True)
@@ -123,3 +134,4 @@ class AppConfig:
     gestures: GestureConfig = field(default_factory=GestureConfig)
     actions: ActionConfig = field(default_factory=ActionConfig)
     bindings: dict[str, list[BindingRule]] = field(default_factory=dict)
+    profiles: dict[str, dict[str, list[BindingRule]]] = field(default_factory=dict)

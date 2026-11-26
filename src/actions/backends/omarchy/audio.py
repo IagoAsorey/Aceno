@@ -2,21 +2,33 @@
 
 from __future__ import annotations
 
-from src.actions.base import CommandAction
+from src.actions.base import AxisCommandAction, CommandAction
 
 
-class VolumeAction(CommandAction):
+class VolumeAction(AxisCommandAction):
     """Adjusts system audio output volume via omarchy-audio-output-volume."""
 
-    def __init__(self, increase: bool, step: int = 10) -> None:
-        arg = f"+{step}" if increase else f"-{step}"
-        label = "VOLUME +" if increase else "VOLUME -"
-        color = (0, 255, 0) if increase else (0, 0, 255)
+    def __init__(self, step: int = 10) -> None:
         super().__init__(
             binary_name="omarchy-audio-output-volume",
-            args=[arg],
-            label=label,
-            color=color,
+            positive_args=[f"+{step}"],
+            negative_args=[f"-{step}"],
+            positive_label="VOLUME +",
+            negative_label="VOLUME -",
+            positive_color=(255, 200, 0),
+            negative_color=(255, 200, 0),
+        )
+
+
+class VolumeMuteAction(CommandAction):
+    """Toggles system audio output mute via omarchy-audio-output-volume mute-toggle."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            binary_name="omarchy-audio-output-volume",
+            args=["mute-toggle"],
+            label="VOLUME MUTE",
+            color=(255, 200, 0),
         )
 
 
@@ -32,25 +44,16 @@ class MediaPlayPauseAction(CommandAction):
         )
 
 
-class MediaNextAction(CommandAction):
-    """Skips to the next media track/video via omarchy-shell media next."""
+class MediaNextPreviousAction(AxisCommandAction):
+    """Skips to the next or previous media track/video via omarchy-shell media next/previous."""
 
     def __init__(self) -> None:
         super().__init__(
             binary_name="omarchy-shell",
-            args=["media", "next"],
-            label="NEXT TRACK",
-            color=(255, 200, 0),
-        )
-
-
-class MediaPreviousAction(CommandAction):
-    """Returns to the previous media track/video via omarchy-shell media previous."""
-
-    def __init__(self) -> None:
-        super().__init__(
-            binary_name="omarchy-shell",
-            args=["media", "previous"],
-            label="PREV TRACK",
-            color=(255, 200, 0),
+            positive_args=["media", "next"],
+            negative_args=["media", "previous"],
+            positive_label="NEXT TRACK",
+            negative_label="PREV TRACK",
+            positive_color=(255, 200, 0),
+            negative_color=(255, 200, 0),
         )

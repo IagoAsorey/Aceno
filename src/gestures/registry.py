@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Callable, Optional, Sequence
 
 from src.config.schema import BindingRule, GestureConfig
+from src.core.types import AXIS_GESTURES
 from src.gestures.base import BaseGesture
 from src.gestures.pinch import (
     PinchGesture,
@@ -154,7 +155,12 @@ class GestureRegistry:
 
         for rules in bindings.values():
             for rule in rules:
-                spec_key = self._event_to_key.get(rule.gesture)
+                lookup_name = (
+                    AXIS_GESTURES[rule.gesture][0]
+                    if rule.gesture in AXIS_GESTURES
+                    else rule.gesture
+                )
+                spec_key = self._event_to_key.get(lookup_name)
                 if spec_key is None:
                     raise ValueError(f"Unknown gesture event name in bindings: '{rule.gesture}'")
                 spec = self._specs[spec_key]

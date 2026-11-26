@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.core.types import (
+    AXIS_GESTURES,
     FINGER_NAMES,
     ActionFeedback,
     FrameData,
@@ -16,6 +17,7 @@ from src.core.types import (
 )
 
 __all__ = [
+    "AXIS_GESTURES",
     "ActionFeedback",
     "FINGER_NAMES",
     "FrameData",

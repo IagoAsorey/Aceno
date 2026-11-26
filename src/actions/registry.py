@@ -1,11 +1,11 @@
-"""Registry for selecting OS action backends."""
+"""Registry for selecting OS action backends and building custom TOML actions."""
 
 from __future__ import annotations
 
 from typing import Optional
 
 from src.actions.backends.omarchy import OmarchyActionBackend
-from src.actions.base import ActionBackend, BaseAction
+from src.actions.base import ActionBackend, AxisAction, BaseAction, CommandAction
 from src.config.schema import ActionConfig
 
 
@@ -38,13 +38,27 @@ class ActionBackendRegistry:
             )
         return backend
 
-    def create_actions(self, action_cfg: Optional[ActionConfig] = None) -> dict[str, BaseAction]:
-        """Builds the action dictionary for the configured backend."""
+    def create_actions(
+        self, action_cfg: Optional[ActionConfig] = None
+    ) -> dict[str, BaseAction | AxisAction]:
+        """Builds backend actions plus any custom CLI actions defined in TOML."""
         cfg = action_cfg or ActionConfig()
         backend = self.get(cfg.backend)
-        return backend.build_actions(cfg)
+        actions = backend.build_actions(cfg)
+
+        for action_name, spec in cfg.custom.items():
+            binary, *args = spec.command
+            actions[action_name] = CommandAction(
+                binary_name=binary,
+                args=list(args),
+                label=spec.label or action_name.upper(),
+                color=spec.color,
+            )
+        return actions
 
 
-def create_actions(action_cfg: Optional[ActionConfig] = None) -> dict[str, BaseAction]:
+def create_actions(
+    action_cfg: Optional[ActionConfig] = None,
+) -> dict[str, BaseAction | AxisAction]:
     """Convenience helper to build actions using the default ActionBackendRegistry."""
     return ActionBackendRegistry().create_actions(action_cfg)

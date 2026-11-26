@@ -5,10 +5,10 @@ from __future__ import annotations
 import time
 from typing import Callable, Optional, Sequence
 
-from src.actions.base import BaseAction
+from src.actions.base import AxisAction, BaseAction, CallbackAction
 from src.actions.registry import create_actions
 from src.camera.base import FrameSource
-from src.config.schema import AppConfig
+from src.config.schema import AppConfig, BindingRule, GestureConfig
 from src.core.types import ActionFeedback, FrameSnapshot, HandData
 from src.detection.base import HandDetectorBackend
 from src.gestures.base import BaseGesture
@@ -33,7 +33,7 @@ class GestureEngine:
         landmark_pipeline: LandmarkPipeline,
         gestures: Sequence[BaseGesture],
         router: GestureRouter,
-        actions: dict[str, BaseAction],
+        actions: dict[str, BaseAction | AxisAction],
         visualizer: Optional[BaseVisualizer] = None,
         hud_feedback_duration_sec: float = 0.4,
         hand_missing_grace_frames: int = 3,
@@ -41,6 +41,9 @@ class GestureEngine:
         idle_timeout_sec: float = 10.0,
         clock: Callable[[], float] = time.monotonic,
         sleep_fn: Callable[[float], None] = time.sleep,
+        gesture_cfg: Optional[GestureConfig] = None,
+        gesture_registry: Optional[GestureRegistry] = None,
+        profiles: Optional[dict[str, dict[str, list[BindingRule]]]] = None,
     ) -> None:
         self.camera = camera
         self.detector = detector
@@ -48,7 +51,7 @@ class GestureEngine:
         self.landmark_pipeline = landmark_pipeline
         self.gestures: list[BaseGesture] = list(gestures)
         self.router = router
-        self.actions = actions
+        self.actions: dict[str, BaseAction | AxisAction] = dict(actions)
         self.visualizer = visualizer
         self.hud_feedback_duration_sec = hud_feedback_duration_sec
         self.hand_missing_grace_frames = max(0, hand_missing_grace_frames)
@@ -56,13 +59,73 @@ class GestureEngine:
         self.idle_timeout_sec = idle_timeout_sec
         self._clock = clock
         self._sleep_fn = sleep_fn
+        self._gesture_cfg = gesture_cfg or GestureConfig()
+        self._gesture_registry = gesture_registry or GestureRegistry()
         self._missing_frames: dict[str, int] = {"Right": 0, "Left": 0}
         self._last_hand_seen_ts: Optional[float] = None
         self.is_idle: bool = False
+        self.paused: bool = False
         self.feedback: dict[str, ActionFeedback] = {
             "Right": ActionFeedback(),
             "Left": ActionFeedback(),
         }
+
+        self.profiles: dict[str, dict[str, list[BindingRule]]] = {
+            "default": {
+                hand: list(rules) for hand, rules in self.router.bindings.items()
+            }
+        }
+        for profile_name, profile_bindings in (profiles or {}).items():
+            self.profiles[profile_name] = {
+                hand: list(rules) for hand, rules in profile_bindings.items()
+            }
+        self.active_profile: str = "default"
+
+        self.actions.setdefault(
+            "toggle_pause",
+            CallbackAction(
+                self.toggle_pause,
+                label="PAUSED",
+                color=(0, 165, 255),
+            ),
+        )
+        self.actions.setdefault(
+            "next_profile",
+            CallbackAction(
+                self.switch_profile,
+                label="PROFILE",
+                color=(255, 255, 0),
+            ),
+        )
+
+    def toggle_pause(self) -> str:
+        """Toggles paused state; while paused only 'toggle_pause' actions execute."""
+        self.paused = not self.paused
+        return "PAUSED" if self.paused else "RESUMED"
+
+    def switch_profile(self, profile_name: Optional[str] = None) -> str:
+        """Switches to the given profile name or cycles to the next configured profile."""
+        names = list(self.profiles.keys())
+        if profile_name is not None:
+            if profile_name not in self.profiles:
+                raise ValueError(
+                    f"Unknown profile '{profile_name}'. Available: {names}"
+                )
+            target = profile_name
+        else:
+            idx = names.index(self.active_profile)
+            target = names[(idx + 1) % len(names)]
+
+        self.active_profile = target
+        new_bindings = self.profiles[target]
+        self.router.bindings = {
+            hand: list(rules) for hand, rules in new_bindings.items()
+        }
+        self.gestures = self._gesture_registry.build_for_bindings(
+            self.router.bindings, self._gesture_cfg
+        )
+        self._missing_frames = {"Right": 0, "Left": 0}
+        return f"PROFILE: {self.active_profile.upper()}"
 
     def process_hands(self, hands: list[HandData]) -> tuple[set[str], list[str]]:
         """Runs landmark post-processing, evaluates gestures, and dispatches routed actions."""
@@ -73,26 +136,37 @@ class GestureEngine:
         present_labels = {hand.label for hand in processed_hands}
 
         for hand in processed_hands:
-            for gesture in self.gestures:
+            for gesture in list(self.gestures):
                 is_active, event = gesture.update(hand)
                 if is_active:
                     active_hands.add(hand.label)
                 if event is None:
                     continue
 
-                action_name = self.router.resolve(event)
-                if action_name is None:
+                resolved = self.router.resolve_with_direction(event)
+                if resolved is None:
+                    continue
+
+                action_name, direction = resolved
+                if self.paused and action_name != "toggle_pause":
                     continue
 
                 action = self.actions.get(action_name)
                 if action is None:
                     continue
 
-                action_text = action.execute()
+                if isinstance(action, AxisAction):
+                    target_action = action.for_direction(
+                        True if direction is None else direction
+                    )
+                else:
+                    target_action = action
+
+                action_text = target_action.execute()
                 triggered_labels.append(action_text)
                 if fb := self.feedback.get(hand.label):
                     fb.text = action_text
-                    fb.color = action.color
+                    fb.color = target_action.color
                     fb.timestamp = self._clock()
 
         for label in ("Right", "Left"):
@@ -191,7 +265,8 @@ def build_engine(app_config: AppConfig) -> GestureEngine:
         app_config.processing.landmark_processors,
         app_config.processing,
     )
-    gestures = GestureRegistry().build_for_bindings(
+    gesture_registry = GestureRegistry()
+    gestures = gesture_registry.build_for_bindings(
         app_config.bindings, app_config.gestures
     )
     router = GestureRouter(app_config.bindings)
@@ -211,4 +286,7 @@ def build_engine(app_config: AppConfig) -> GestureEngine:
         hand_missing_grace_frames=app_config.gestures.dropout_grace_frames,
         idle_fps=app_config.camera.idle_fps,
         idle_timeout_sec=app_config.camera.idle_timeout_sec,
+        gesture_cfg=app_config.gestures,
+        gesture_registry=gesture_registry,
+        profiles=app_config.profiles,
     )

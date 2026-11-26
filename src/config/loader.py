@@ -13,6 +13,7 @@ from src.config.schema import (
     AppConfig,
     BindingRule,
     CameraConfig,
+    CustomActionSpec,
     DetectorConfig,
     GestureConfig,
     ProcessingConfig,
@@ -57,9 +58,72 @@ def _parse_bindings(raw_bindings: dict[str, Any]) -> dict[str, list[BindingRule]
                     gesture=gesture.strip(),
                     action=action.strip(),
                     fingers=fingers,
+                    invert=bool(rule.get("invert", False)),
                 )
             )
         parsed[str(hand_label)] = hand_rules
+    return parsed
+
+
+def _parse_custom_actions(raw_custom: Any) -> dict[str, CustomActionSpec]:
+    """Validates and parses [actions.custom.<name>] tables from TOML data."""
+    if not raw_custom:
+        return {}
+    if not isinstance(raw_custom, dict):
+        raise ValueError("'actions.custom' must be a table of custom action definitions.")
+
+    parsed: dict[str, CustomActionSpec] = {}
+    for name, spec in raw_custom.items():
+        if not isinstance(spec, dict):
+            raise ValueError(f"'actions.custom.{name}' must be a table.")
+        raw_cmd = spec.get("command")
+        if (
+            not isinstance(raw_cmd, list)
+            or not raw_cmd
+            or not all(isinstance(arg, str) and arg for arg in raw_cmd)
+        ):
+            raise ValueError(
+                f"'actions.custom.{name}.command' must be a non-empty list of strings."
+            )
+        label = str(spec.get("label", "")).strip()
+        raw_color = spec.get("color")
+        if raw_color is not None:
+            if (
+                not isinstance(raw_color, list)
+                or len(raw_color) != 3
+                or not all(isinstance(c, int) for c in raw_color)
+            ):
+                raise ValueError(
+                    f"'actions.custom.{name}.color' must be a 3-int BGR list [B, G, R]."
+                )
+            color = (int(raw_color[0]), int(raw_color[1]), int(raw_color[2]))
+        else:
+            color = (200, 200, 255)
+
+        parsed[str(name)] = CustomActionSpec(
+            command=tuple(raw_cmd),
+            label=label,
+            color=color,
+        )
+    return parsed
+
+
+def _parse_profiles(
+    raw_profiles: Any,
+) -> dict[str, dict[str, list[BindingRule]]]:
+    """Validates and parses [profiles.<name>] binding tables from TOML data."""
+    if not raw_profiles:
+        return {}
+    if not isinstance(raw_profiles, dict):
+        raise ValueError("'profiles' section must be a table of profile definitions.")
+
+    parsed: dict[str, dict[str, list[BindingRule]]] = {}
+    for profile_name, profile_bindings in raw_profiles.items():
+        if not isinstance(profile_bindings, dict):
+            raise ValueError(
+                f"'profiles.{profile_name}' must be a table mapping hand labels to rule lists."
+            )
+        parsed[str(profile_name)] = _parse_bindings(profile_bindings)
     return parsed
 
 
@@ -76,11 +140,19 @@ def _merge_toml_sections(
         "gestures",
         "actions",
         "bindings",
+        "profiles",
     ):
         base_sec = base_data.get(section)
         user_sec = override_data.get(section)
         if isinstance(base_sec, dict) and isinstance(user_sec, dict):
-            merged[section] = {**base_sec, **user_sec}
+            combined = {**base_sec, **user_sec}
+            if (
+                section == "actions"
+                and isinstance(base_sec.get("custom"), dict)
+                and isinstance(user_sec.get("custom"), dict)
+            ):
+                combined["custom"] = {**base_sec["custom"], **user_sec["custom"]}
+            merged[section] = combined
         elif section in override_data:
             merged[section] = override_data[section]
     return merged
@@ -110,6 +182,7 @@ def load_config(path: Optional[Path | str] = None) -> AppConfig:
     gest_raw = data.get("gestures", {})
     act_raw = data.get("actions", {})
     bind_raw = data.get("bindings", {})
+    prof_raw = data.get("profiles", {})
 
     camera_defaults = CameraConfig()
     ui_defaults = UIConfig()
@@ -271,8 +344,10 @@ def load_config(path: Optional[Path | str] = None) -> AppConfig:
         brightness_step=int(
             act_raw.get("brightness_step", action_defaults.brightness_step)
         ),
+        custom=_parse_custom_actions(act_raw.get("custom")),
     )
     bindings = _parse_bindings(bind_raw)
+    profiles = _parse_profiles(prof_raw)
 
     return AppConfig(
         camera=camera,
@@ -282,4 +357,5 @@ def load_config(path: Optional[Path | str] = None) -> AppConfig:
         gestures=gestures,
         actions=actions,
         bindings=bindings,
+        profiles=profiles,
     )

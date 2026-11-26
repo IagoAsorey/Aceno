@@ -58,26 +58,40 @@ backend = "omarchy"
 volume_step = 10
 brightness_step = 10
 
+# Available built-in action names:
+#   Audio & media: volume (axis), volume_up, volume_down, volume_mute,
+#                  play_pause, media_track (axis), next_track, previous_track
+#   Microphone:    mic_mute
+#   Display:       brightness (axis), brightness_up, brightness_down,
+#                  nightlight_toggle
+#   Windows:       workspace_next, workspace_prev, window_fullscreen,
+#                  window_float, window_close
+#   Engine:        toggle_pause, next_profile
+#
+# Custom CLI action example:
+# [actions.custom.open_terminal]
+# command = ["alacritty"]
+# label = "TERMINAL"
+# color = [200, 200, 255]
+#
+# Optional extra profile example (cycled via "next_profile"):
+# [[profiles.presentation.Right]]
+# gesture = "pose_swipe_right"
+# fingers = [0, 1, 0, 0, 0]
+# action = "workspace_next"
+
 # Bindings: [thumb, index, middle, ring, pinky]
+# Axis gestures: pinch_wheel, pose_wheel, pinch_swipe_horizontal, pinch_swipe_vertical,
+#                pose_swipe_horizontal, pose_swipe_vertical (optional: invert = true)
 [[bindings.Right]]
-gesture = "pose_swipe_right"
+gesture = "pose_swipe_horizontal"
 fingers = [0, 1, 0, 0, 0]
-action = "next_track"
+action = "media_track"
 
 [[bindings.Right]]
-gesture = "pose_swipe_left"
-fingers = [0, 1, 0, 0, 0]
-action = "previous_track"
-
-[[bindings.Right]]
-gesture = "pinch_wheel_right"
+gesture = "pinch_wheel"
 fingers = [1, 1, 1, 0, 0]
-action = "volume_up"
-
-[[bindings.Right]]
-gesture = "pinch_wheel_left"
-fingers = [1, 1, 1, 0, 0]
-action = "volume_down"
+action = "volume"
 
 [[bindings.Right]]
 gesture = "pinch"
@@ -85,11 +99,6 @@ fingers = [1, 1, 0, 0, 0]
 action = "play_pause"
 
 [[bindings.Left]]
-gesture = "pose_swipe_up"
+gesture = "pose_swipe_vertical"
 fingers = [0, 1, 0, 0, 0]
-action = "brightness_up"
-
-[[bindings.Left]]
-gesture = "pose_swipe_down"
-fingers = [0, 1, 0, 0, 0]
-action = "brightness_down"
+action = "brightness"
