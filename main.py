@@ -45,12 +45,43 @@ def parse_args() -> argparse.Namespace:
         default=DEFAULT_CONFIG_PATH,
         help=f"Path to TOML configuration file (default: {DEFAULT_CONFIG_PATH}).",
     )
+    parser.add_argument(
+        "--config-ui",
+        action="store_true",
+        help="Launch only the local Web UI to edit gesture bindings and exit.",
+    )
+    parser.add_argument(
+        "--web-ui",
+        action="store_true",
+        help="Run the local Web Config UI alongside the gesture engine.",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8765,
+        help="Port for the local Web Config UI (default: 8765).",
+    )
+    parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="Do not automatically open the Web Config UI in a browser.",
+    )
     return parser.parse_args()
 
 
 def main() -> None:
     """Loads configuration, applies CLI overrides, and runs the GestureEngine."""
     args = parse_args()
+
+    if args.config_ui:
+        from src.ui.web.server import run_config_ui
+
+        run_config_ui(
+            config_path=args.config,
+            port=args.port,
+            open_browser=not args.no_browser,
+        )
+        return
 
     try:
         app_config = load_config(args.config)
@@ -82,12 +113,26 @@ def main() -> None:
     )
     print(f"Gesture System Control started {mode_str}.")
 
+    web_server = None
     try:
-        engine = build_engine(app_config)
+        engine = build_engine(app_config, config_path=args.config)
+        if args.web_ui:
+            from src.ui.web.server import start_config_ui_background
+
+            web_server, _ = start_config_ui_background(
+                config_path=args.config,
+                port=args.port,
+                open_browser=not args.no_browser,
+                on_save=engine.reload_bindings,
+            )
         engine.run(stop_check=lambda: should_stop)
     except RuntimeError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)
+    finally:
+        if web_server is not None:
+            web_server.shutdown()
+            web_server.server_close()
 
 
 if __name__ == "__main__":

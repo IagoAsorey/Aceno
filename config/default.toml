@@ -83,6 +83,7 @@ brightness_step = 10
 # Bindings: [thumb, index, middle, ring, pinky]
 # Axis gestures: pinch_wheel, pose_wheel, pinch_swipe_horizontal, pinch_swipe_vertical,
 #                pose_swipe_horizontal, pose_swipe_vertical (optional: invert = true)
+
 [[bindings.Right]]
 gesture = "pose_swipe_horizontal"
 fingers = [0, 1, 0, 0, 0]
@@ -99,6 +100,6 @@ fingers = [1, 1, 0, 0, 0]
 action = "play_pause"
 
 [[bindings.Left]]
-gesture = "pose_swipe_vertical"
-fingers = [0, 1, 0, 0, 0]
-action = "brightness"
+gesture = "pose_swipe_horizontal"
+fingers = [0, 1, 1, 1, 1]
+action = "media_track"

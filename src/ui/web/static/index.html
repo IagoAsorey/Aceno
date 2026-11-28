@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gesture System Control — Configuración</title>
+  <link rel="stylesheet" href="/theme.css" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <h1>Gesture System Control</h1>
+        <p class="subtitle">
+          Editando <code id="config-path">config/default.toml</code>
+        </p>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="dirty-badge" class="status-pill is-clean">Guardado</span>
+        <button id="add-btn" class="btn btn-secondary" type="button">+ Añadir enlace</button>
+        <button id="discard-btn" class="btn btn-ghost" type="button" disabled>Descartar</button>
+        <button id="save-btn" class="btn btn-primary" type="button" disabled>Guardar</button>
+      </div>
+    </header>
+
+    <div id="global-errors" class="alert alert-danger hidden" role="alert"></div>
+
+    <section class="toolbar" aria-label="Filtros por mano">
+      <div class="hand-tabs" id="hand-tabs">
+        <button type="button" class="tab-btn is-active" data-hand="All">
+          Todas <span class="tab-count" data-count-for="All">0</span>
+        </button>
+        <button type="button" class="tab-btn" data-hand="Right">
+          Derecha <span class="tab-count" data-count-for="Right">0</span>
+        </button>
+        <button type="button" class="tab-btn" data-hand="Left">
+          Izquierda <span class="tab-count" data-count-for="Left">0</span>
+        </button>
+        <button type="button" class="tab-btn" data-hand="Any">
+          Cualquiera <span class="tab-count" data-count-for="Any">0</span>
+        </button>
+      </div>
+      <p class="hint-text">
+        Los cambios no se escriben ni se aplican hasta que pulses <strong>Guardar</strong>.
+      </p>
+    </section>
+
+    <main id="bindings-list" class="bindings-list" aria-live="polite"></main>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>
