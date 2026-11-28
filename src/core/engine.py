@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+import sys
 import time
 from typing import Callable, Optional, Sequence
 
 from src.actions.base import AxisAction, BaseAction, CallbackAction
 from src.actions.registry import create_actions
 from src.camera.base import FrameSource
+from src.config.loader import load_config
 from src.config.schema import AppConfig, BindingRule, GestureConfig
 from src.core.types import ActionFeedback, FrameSnapshot, HandData
 from src.detection.base import HandDetectorBackend
@@ -44,6 +47,8 @@ class GestureEngine:
         gesture_cfg: Optional[GestureConfig] = None,
         gesture_registry: Optional[GestureRegistry] = None,
         profiles: Optional[dict[str, dict[str, list[BindingRule]]]] = None,
+        config_path: Optional[Path] = None,
+        reload_check_interval_sec: float = 0.5,
     ) -> None:
         self.camera = camera
         self.detector = detector
@@ -61,6 +66,10 @@ class GestureEngine:
         self._sleep_fn = sleep_fn
         self._gesture_cfg = gesture_cfg or GestureConfig()
         self._gesture_registry = gesture_registry or GestureRegistry()
+        self._config_path = Path(config_path) if config_path is not None else None
+        self._reload_check_interval_sec = max(0.0, reload_check_interval_sec)
+        self._last_reload_check_ts: Optional[float] = None
+        self._config_mtime_ns: Optional[int] = self._read_config_mtime_ns()
         self._missing_frames: dict[str, int] = {"Right": 0, "Left": 0}
         self._last_hand_seen_ts: Optional[float] = None
         self.is_idle: bool = False
@@ -127,6 +136,51 @@ class GestureEngine:
         self._missing_frames = {"Right": 0, "Left": 0}
         return f"PROFILE: {self.active_profile.upper()}"
 
+    def _read_config_mtime_ns(self) -> Optional[int]:
+        """Returns the current nanosecond mtime of the watched config file, if available."""
+        if self._config_path is None:
+            return None
+        try:
+            return self._config_path.stat().st_mtime_ns
+        except OSError:
+            return None
+
+    def reload_bindings(self, new_bindings: dict[str, list[BindingRule]]) -> None:
+        """Applies updated default bindings and rebuilds recognizers when default profile is active."""
+        copied = {hand: list(rules) for hand, rules in new_bindings.items()}
+        self.profiles["default"] = copied
+        self._config_mtime_ns = self._read_config_mtime_ns()
+        if self.active_profile != "default":
+            return
+        self.router.bindings = {hand: list(rules) for hand, rules in copied.items()}
+        self.gestures = self._gesture_registry.build_for_bindings(
+            self.router.bindings, self._gesture_cfg
+        )
+        self._missing_frames = {"Right": 0, "Left": 0}
+
+    def _maybe_reload_config(self, now: float) -> None:
+        """Reloads bindings from disk if the config file modification timestamp changed."""
+        if self._config_path is None:
+            return
+        if (
+            self._last_reload_check_ts is not None
+            and (now - self._last_reload_check_ts) < self._reload_check_interval_sec
+        ):
+            return
+        self._last_reload_check_ts = now
+
+        current_mtime_ns = self._read_config_mtime_ns()
+        if current_mtime_ns is None or current_mtime_ns == self._config_mtime_ns:
+            return
+
+        try:
+            reloaded = load_config(self._config_path)
+            self.reload_bindings(reloaded.bindings)
+        except Exception as exc:
+            print(f"Warning: failed to reload config '{self._config_path}': {exc}", file=sys.stderr)
+        finally:
+            self._config_mtime_ns = current_mtime_ns
+
     def process_hands(self, hands: list[HandData]) -> tuple[set[str], list[str]]:
         """Runs landmark post-processing, evaluates gestures, and dispatches routed actions."""
         processed_hands = self.landmark_pipeline.process(hands)
@@ -183,6 +237,7 @@ class GestureEngine:
 
     def step(self) -> bool:
         """Executes one full pipeline iteration. Returns False when the loop should stop."""
+        self._maybe_reload_config(self._clock())
         frame = self.camera.read()
         if frame is None:
             return False
@@ -244,7 +299,9 @@ class GestureEngine:
                 self.visualizer.close()
 
 
-def build_engine(app_config: AppConfig) -> GestureEngine:
+def build_engine(
+    app_config: AppConfig, config_path: Optional[Path] = None
+) -> GestureEngine:
     """Wires all default module implementations from an AppConfig."""
     from src.camera.opencv import OpenCVCamera
     from src.ui.opencv_hud import OpenCVVisualizer
@@ -289,4 +346,5 @@ def build_engine(app_config: AppConfig) -> GestureEngine:
         gesture_cfg=app_config.gestures,
         gesture_registry=gesture_registry,
         profiles=app_config.profiles,
+        config_path=config_path,
     )
