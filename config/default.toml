@@ -64,8 +64,8 @@ brightness_step = 10
 #   Microphone:    mic_mute
 #   Display:       brightness (axis), brightness_up, brightness_down,
 #                  nightlight_toggle
-#   Windows:       workspace_next, workspace_prev, window_fullscreen,
-#                  window_float, window_close
+#   Windows:       workspace (axis), workspace_next, workspace_prev,
+#                  window_fullscreen, window_float, window_close
 #   Engine:        toggle_pause, next_profile
 #
 # Custom CLI action example:

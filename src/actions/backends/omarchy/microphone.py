@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from src.actions.base import CommandAction
+from typing import TYPE_CHECKING
+
+from src.actions.base import AxisAction, BaseAction, CommandAction
+
+if TYPE_CHECKING:
+    from src.config.schema import ActionConfig
 
 
 class MicMuteAction(CommandAction):
@@ -15,3 +20,10 @@ class MicMuteAction(CommandAction):
             label="MIC MUTE",
             color=(255, 200, 0),
         )
+
+
+def build_actions(action_cfg: ActionConfig) -> dict[str, BaseAction | AxisAction]:
+    """Registers Omarchy microphone input actions."""
+    return {
+        "mic_mute": MicMuteAction(),
+    }

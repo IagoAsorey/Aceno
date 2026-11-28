@@ -2,20 +2,26 @@
 
 from __future__ import annotations
 
-from src.actions.base import CommandAction
+from typing import TYPE_CHECKING
+
+from src.actions.base import AxisAction, AxisCommandAction, BaseAction, CommandAction
+
+if TYPE_CHECKING:
+    from src.config.schema import ActionConfig
 
 
-class WorkspaceSwitchAction(CommandAction):
+class WorkspaceSwitchAction(AxisCommandAction):
     """Switches to the next or previous Hyprland workspace."""
 
-    def __init__(self, next_workspace: bool) -> None:
-        delta = "+1" if next_workspace else "-1"
-        label = "WORKSPACE +" if next_workspace else "WORKSPACE -"
+    def __init__(self) -> None:
         super().__init__(
             binary_name="hyprctl",
-            args=["dispatch", "workspace", delta],
-            label=label,
-            color=(255, 200, 0),
+            positive_args=["dispatch", "workspace", "+1"],
+            negative_args=["dispatch", "workspace", "-1"],
+            positive_label="WORKSPACE +",
+            negative_label="WORKSPACE -",
+            positive_color=(255, 200, 0),
+            negative_color=(255, 200, 0),
         )
 
 
@@ -53,3 +59,16 @@ class WindowCloseAction(CommandAction):
             label="CLOSE WINDOW",
             color=(0, 0, 255),
         )
+
+
+def build_actions(action_cfg: ActionConfig) -> dict[str, BaseAction | AxisAction]:
+    """Registers Hyprland window and workspace actions."""
+    workspace = WorkspaceSwitchAction()
+    return {
+        "workspace": workspace,
+        "workspace_next": workspace.positive,
+        "workspace_prev": workspace.negative,
+        "window_fullscreen": WindowFullscreenAction(),
+        "window_float": WindowFloatToggleAction(),
+        "window_close": WindowCloseAction(),
+    }

@@ -1,26 +1,11 @@
-"""Omarchy Linux action backend."""
+"""Omarchy Linux action backend with automatic module discovery."""
 
 from __future__ import annotations
 
+import importlib
+import pkgutil
 from typing import TYPE_CHECKING
 
-from src.actions.backends.omarchy.audio import (
-    MediaNextPreviousAction,
-    MediaPlayPauseAction,
-    VolumeAction,
-    VolumeMuteAction,
-)
-from src.actions.backends.omarchy.brightness import (
-    BrightnessAction,
-    NightlightToggleAction,
-)
-from src.actions.backends.omarchy.microphone import MicMuteAction
-from src.actions.backends.omarchy.windows import (
-    WindowCloseAction,
-    WindowFloatToggleAction,
-    WindowFullscreenAction,
-    WorkspaceSwitchAction,
-)
 from src.actions.base import ActionBackend, AxisAction, BaseAction
 
 if TYPE_CHECKING:
@@ -28,39 +13,28 @@ if TYPE_CHECKING:
 
 
 class OmarchyActionBackend(ActionBackend):
-    """Action backend using Omarchy CLI utilities and Hyprland IPC."""
+    """Action backend that auto-discovers Omarchy/Hyprland action modules."""
 
     name = "omarchy"
 
     def build_actions(
         self, action_cfg: ActionConfig
     ) -> dict[str, BaseAction | AxisAction]:
-        """Creates the catalog of Omarchy and Hyprland actions."""
-        volume = VolumeAction(step=action_cfg.volume_step)
-        media_track = MediaNextPreviousAction()
-        brightness = BrightnessAction(step=action_cfg.brightness_step)
-
-        return {
-            # Audio & media (output: axis actions + individual aliases)
-            "volume": volume,
-            "volume_up": volume.positive,
-            "volume_down": volume.negative,
-            "volume_mute": VolumeMuteAction(),
-            "play_pause": MediaPlayPauseAction(),
-            "media_track": media_track,
-            "next_track": media_track.positive,
-            "previous_track": media_track.negative,
-            # Microphone (input)
-            "mic_mute": MicMuteAction(),
-            # Display & nightlight (axis action + individual aliases)
-            "brightness": brightness,
-            "brightness_up": brightness.positive,
-            "brightness_down": brightness.negative,
-            "nightlight_toggle": NightlightToggleAction(),
-            # Hyprland windows & workspaces
-            "workspace_next": WorkspaceSwitchAction(next_workspace=True),
-            "workspace_prev": WorkspaceSwitchAction(next_workspace=False),
-            "window_fullscreen": WindowFullscreenAction(),
-            "window_float": WindowFloatToggleAction(),
-            "window_close": WindowCloseAction(),
-        }
+        """Discovers sibling modules exposing `build_actions(action_cfg)`."""
+        actions: dict[str, BaseAction | AxisAction] = {}
+        for module_info in sorted(
+            pkgutil.iter_modules(__path__), key=lambda info: info.name
+        ):
+            if module_info.name.startswith("_"):
+                continue
+            module = importlib.import_module(f"{__name__}.{module_info.name}")
+            builder = getattr(module, "build_actions", None)
+            if not callable(builder):
+                continue
+            for action_name, action in builder(action_cfg).items():
+                if action_name in actions:
+                    raise ValueError(
+                        f"Duplicate action '{action_name}' registered by '{module.__name__}'."
+                    )
+                actions[action_name] = action
+        return actions

@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from src.actions.base import AxisCommandAction, CommandAction
+from typing import TYPE_CHECKING
+
+from src.actions.base import AxisAction, AxisCommandAction, BaseAction, CommandAction
+
+if TYPE_CHECKING:
+    from src.config.schema import ActionConfig
 
 
 class VolumeAction(AxisCommandAction):
@@ -57,3 +62,19 @@ class MediaNextPreviousAction(AxisCommandAction):
             positive_color=(255, 200, 0),
             negative_color=(255, 200, 0),
         )
+
+
+def build_actions(action_cfg: ActionConfig) -> dict[str, BaseAction | AxisAction]:
+    """Registers Omarchy output audio and media playback actions."""
+    volume = VolumeAction(step=action_cfg.volume_step)
+    media_track = MediaNextPreviousAction()
+    return {
+        "volume": volume,
+        "volume_up": volume.positive,
+        "volume_down": volume.negative,
+        "volume_mute": VolumeMuteAction(),
+        "play_pause": MediaPlayPauseAction(),
+        "media_track": media_track,
+        "next_track": media_track.positive,
+        "previous_track": media_track.negative,
+    }

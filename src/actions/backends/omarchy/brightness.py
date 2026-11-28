@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from src.actions.base import AxisCommandAction, CommandAction
+from typing import TYPE_CHECKING
+
+from src.actions.base import AxisAction, AxisCommandAction, BaseAction, CommandAction
+
+if TYPE_CHECKING:
+    from src.config.schema import ActionConfig
 
 
 class BrightnessAction(AxisCommandAction):
@@ -30,3 +35,14 @@ class NightlightToggleAction(CommandAction):
             label="NIGHTLIGHT",
             color=(0, 180, 255),
         )
+
+
+def build_actions(action_cfg: ActionConfig) -> dict[str, BaseAction | AxisAction]:
+    """Registers Omarchy display brightness and nightlight actions."""
+    brightness = BrightnessAction(step=action_cfg.brightness_step)
+    return {
+        "brightness": brightness,
+        "brightness_up": brightness.positive,
+        "brightness_down": brightness.negative,
+        "nightlight_toggle": NightlightToggleAction(),
+    }
