@@ -64,19 +64,3 @@ class OmarchyActionBackend(ActionBackend):
             "window_float": WindowFloatToggleAction(),
             "window_close": WindowCloseAction(),
         }
-
-
-__all__ = [
-    "BrightnessAction",
-    "MediaNextPreviousAction",
-    "MediaPlayPauseAction",
-    "MicMuteAction",
-    "NightlightToggleAction",
-    "OmarchyActionBackend",
-    "VolumeAction",
-    "VolumeMuteAction",
-    "WindowCloseAction",
-    "WindowFloatToggleAction",
-    "WindowFullscreenAction",
-    "WorkspaceSwitchAction",
-]

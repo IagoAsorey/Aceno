@@ -7,7 +7,8 @@ from pathlib import Path
 import signal
 import sys
 
-from src.config import DEFAULT_CONFIG_PATH, load_config
+from src.config.loader import load_config
+from src.config.schema import DEFAULT_CONFIG_PATH
 from src.core.engine import build_engine
 
 
