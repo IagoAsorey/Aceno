@@ -1,55 +1,60 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Gesture System Control — Configuración</title>
-  <link rel="stylesheet" href="/theme.css" />
+  <title>Gesture System Control — Settings</title>
+  <!-- Load base styles first so optional Omarchy theme tokens can override :root -->
   <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/theme.css" />
 </head>
 <body>
   <div class="app-shell">
+    <!-- Top bar: title/config path on the left, status badge top-right, contextual actions underneath -->
     <header class="topbar">
       <div class="brand">
         <h1>Gesture System Control</h1>
         <p class="subtitle">
-          Editando <code id="config-path">config/default.toml</code>
+          Config file: <code id="config-path">config/default.toml</code>
         </p>
       </div>
 
-      <div class="topbar-actions">
-        <span id="dirty-badge" class="status-pill is-clean">Guardado</span>
-        <button id="add-btn" class="btn btn-secondary" type="button">+ Añadir enlace</button>
-        <button id="discard-btn" class="btn btn-ghost" type="button" disabled>Descartar</button>
-        <button id="save-btn" class="btn btn-primary" type="button" disabled>Guardar</button>
+      <span id="dirty-badge" class="topbar-status status-pill is-clean">Saved</span>
+
+      <div id="dirty-actions" class="topbar-buttons hidden">
+        <button id="discard-btn" class="btn btn-ghost" type="button" disabled>Discard</button>
+        <button id="save-btn" class="btn btn-primary" type="button" disabled>Save</button>
       </div>
     </header>
 
+    <!-- Validation error summary (hidden when draft is valid) -->
     <div id="global-errors" class="alert alert-danger hidden" role="alert"></div>
 
-    <section class="toolbar" aria-label="Filtros por mano">
+    <!-- Hand filter tabs -->
+    <section class="toolbar" aria-label="Hand filters">
       <div class="hand-tabs" id="hand-tabs">
         <button type="button" class="tab-btn is-active" data-hand="All">
-          Todas <span class="tab-count" data-count-for="All">0</span>
+          All <span class="tab-count" data-count-for="All">0</span>
         </button>
         <button type="button" class="tab-btn" data-hand="Right">
-          Derecha <span class="tab-count" data-count-for="Right">0</span>
+          Right <span class="tab-count" data-count-for="Right">0</span>
         </button>
         <button type="button" class="tab-btn" data-hand="Left">
-          Izquierda <span class="tab-count" data-count-for="Left">0</span>
-        </button>
-        <button type="button" class="tab-btn" data-hand="Any">
-          Cualquiera <span class="tab-count" data-count-for="Any">0</span>
+          Left <span class="tab-count" data-count-for="Left">0</span>
         </button>
       </div>
-      <p class="hint-text">
-        Los cambios no se escriben ni se aplican hasta que pulses <strong>Guardar</strong>.
-      </p>
     </section>
 
+    <!-- Dynamic binding cards rendered by app.js (createBindingCard) -->
     <main id="bindings-list" class="bindings-list" aria-live="polite"></main>
+
+    <!-- List footer actions -->
+    <div class="list-actions">
+      <button id="add-btn" class="btn btn-secondary" type="button">+ Add binding</button>
+    </div>
   </div>
 
+  <!-- Transient save/discard feedback toast -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="/app.js" defer></script>

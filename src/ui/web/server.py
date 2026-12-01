@@ -27,6 +27,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 OMARCHY_COLORS_PATH = Path.home() / ".config" / "omarchy" / "current" / "theme" / "colors.toml"
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$")
 
+# Maps Omarchy theme palette keys to CSS custom properties in styles.css.
 _OMARCHY_CSS_MAP: dict[str, str] = {
     "background": "--bg",
     "foreground": "--text",
@@ -81,6 +82,7 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
         return
 
     def _send_bytes(self, status: int, content_type: str, body: bytes) -> None:
+        """Writes an HTTP response with Cache-Control disabled for live static edits."""
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
@@ -89,10 +91,12 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _send_json(self, status: int, payload: dict) -> None:
+        """Serializes a dictionary payload as UTF-8 JSON."""
         encoded = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self._send_bytes(status, "application/json; charset=utf-8", encoded)
 
     def _serve_static(self, filename: str, content_type: str) -> None:
+        """Serves a static frontend asset from STATIC_DIR."""
         target = STATIC_DIR / filename
         if not target.is_file():
             self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Not found"})
@@ -100,6 +104,7 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
         self._send_bytes(HTTPStatus.OK, content_type, target.read_bytes())
 
     def do_GET(self) -> None:
+        """Handles static assets, dynamic theme CSS, and initial /api/state queries."""
         route = urlparse(self.path).path
         if route == "/":
             self._serve_static("index.html", "text/html; charset=utf-8")
@@ -134,6 +139,7 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Not found"})
 
     def do_POST(self) -> None:
+        """Validates and persists binding updates submitted via POST /api/bindings."""
         route = urlparse(self.path).path
         if route != "/api/bindings":
             self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Not found"})
@@ -144,14 +150,14 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
         except ValueError:
             self._send_json(
                 HTTPStatus.BAD_REQUEST,
-                {"ok": False, "errors": ["Cabecera Content-Length inválida."]},
+                {"ok": False, "errors": ["Invalid Content-Length header."]},
             )
             return
 
         if content_length <= 0 or content_length > 1_000_000:
             self._send_json(
                 HTTPStatus.BAD_REQUEST,
-                {"ok": False, "errors": ["Cuerpo JSON vacío o demasiado grande."]},
+                {"ok": False, "errors": ["Empty or oversized JSON payload."]},
             )
             return
 
@@ -161,14 +167,14 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             self._send_json(
                 HTTPStatus.BAD_REQUEST,
-                {"ok": False, "errors": [f"JSON inválido: {exc}"]},
+                {"ok": False, "errors": [f"Invalid JSON payload: {exc}"]},
             )
             return
 
         if not isinstance(payload, dict) or "bindings" not in payload:
             self._send_json(
                 HTTPStatus.BAD_REQUEST,
-                {"ok": False, "errors": ["Falta el campo 'bindings' en la petición."]},
+                {"ok": False, "errors": ["Missing 'bindings' field in request."]},
             )
             return
 
@@ -191,7 +197,7 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
         except Exception as exc:
             self._send_json(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
-                {"ok": False, "errors": [f"No se pudo guardar: {exc}"]},
+                {"ok": False, "errors": [f"Failed to save configuration: {exc}"]},
             )
             return
 

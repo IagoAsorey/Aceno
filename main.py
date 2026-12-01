@@ -73,6 +73,7 @@ def main() -> None:
     """Loads configuration, applies CLI overrides, and runs the GestureEngine."""
     args = parse_args()
 
+    # Standalone config editor skips camera/MediaPipe initialization completely.
     if args.config_ui:
         from src.ui.web.server import run_config_ui
 
@@ -119,6 +120,7 @@ def main() -> None:
         if args.web_ui:
             from src.ui.web.server import start_config_ui_background
 
+            # Reload active engine bindings immediately whenever Save is clicked in the Web UI.
             web_server, _ = start_config_ui_background(
                 config_path=args.config,
                 port=args.port,

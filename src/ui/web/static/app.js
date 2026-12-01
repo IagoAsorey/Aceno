@@ -1,6 +1,7 @@
 (() => {
   "use strict";
 
+  // Client-side draft state; changes are kept in memory until Save is clicked.
   const state = {
     catalog: null,
     savedJson: "[]",
@@ -12,6 +13,7 @@
   const els = {
     configPath: document.getElementById("config-path"),
     dirtyBadge: document.getElementById("dirty-badge"),
+    dirtyActions: document.getElementById("dirty-actions"),
     addBtn: document.getElementById("add-btn"),
     discardBtn: document.getElementById("discard-btn"),
     saveBtn: document.getElementById("save-btn"),
@@ -43,6 +45,12 @@
     return JSON.stringify(state.draft) !== state.savedJson;
   }
 
+  function escapeHtml(text) {
+    const div = document.createElement("div");
+    div.textContent = text;
+    return div.innerHTML;
+  }
+
   function showToast(message, type = "ok") {
     if (toastTimer) {
       clearTimeout(toastTimer);
@@ -54,6 +62,10 @@
     }, 3200);
   }
 
+  /**
+   * Validates the full draft binding list before allowing Save.
+   * Mirrors the server-side rules in src/ui/web/catalog.py.
+   */
   function validateDraft() {
     const perRuleErrors = new Map();
     const globalErrors = [];
@@ -65,34 +77,34 @@
       const gestureMeta = gestureByName(rule.gesture);
 
       if (!actionMeta) {
-        ruleErrs.push(`Acción desconocida: '${rule.action}'.`);
+        ruleErrs.push(`Unknown action: '${rule.action}'.`);
       }
       if (!gestureMeta) {
-        ruleErrs.push(`Gesto desconocido: '${rule.gesture}'.`);
+        ruleErrs.push(`Unknown gesture: '${rule.gesture}'.`);
       }
       if (actionMeta && gestureMeta && actionMeta.kind !== gestureMeta.kind) {
-        const expected = actionMeta.kind === "axis" ? "eje" : "puntual";
-        ruleErrs.push(`'${rule.action}' requiere un gesto de tipo ${expected}.`);
+        ruleErrs.push(`'${rule.action}' requires a ${actionMeta.kind} gesture.`);
       }
 
       const sum = Array.isArray(rule.fingers)
         ? rule.fingers.reduce((acc, v) => acc + (v ? 1 : 0), 0)
         : 0;
       if (sum === 0) {
-        ruleErrs.push("Selecciona al menos un dedo.");
+        ruleErrs.push("Select at least one finger.");
       } else if (gestureMeta && gestureMeta.family === "pinch") {
+        // Pinch distance calculation always compares Thumb against at least one other finger.
         if (!rule.fingers[0] || sum < 2) {
-          ruleErrs.push("Los gestos de pellizco requieren el Pulgar y al menos otro dedo.");
+          ruleErrs.push("Pinch gestures require Thumb and at least one other finger.");
         }
       }
 
       const key = `${rule.hand}|${rule.gesture}|${(rule.fingers || []).join(",")}`;
       if (seen.has(key)) {
         const firstIdx = seen.get(key);
-        const dupMsg = `Enlace duplicado con #${firstIdx + 1} (${rule.hand}, ${rule.gesture}, [${rule.fingers.join(", ")}]).`;
+        const dupMsg = `Duplicate binding with #${firstIdx + 1} (${rule.hand}, ${rule.gesture}, [${rule.fingers.join(", ")}]).`;
         ruleErrs.push(dupMsg);
         const prevErrs = perRuleErrors.get(firstIdx) || [];
-        prevErrs.push(`Duplicado con #${idx + 1}.`);
+        prevErrs.push(`Duplicate with #${idx + 1}.`);
         perRuleErrors.set(firstIdx, prevErrs);
       } else {
         seen.set(key, idx);
@@ -100,7 +112,7 @@
 
       if (ruleErrs.length > 0) {
         perRuleErrors.set(idx, ruleErrs);
-        globalErrors.push(`Enlace #${idx + 1}: ${ruleErrs[0]}`);
+        globalErrors.push(`Binding #${idx + 1}: ${ruleErrs[0]}`);
       }
     });
 
@@ -110,10 +122,10 @@
   function renderActionSelect(selectedAction) {
     const select = document.createElement("select");
     const groups = [
-      { key: "axis", title: "Acciones de eje (bidireccionales)" },
-      { key: "single", title: "Acciones puntuales" },
-      { key: "axis_alias", title: "Alias individuales de eje" },
-      { key: "engine", title: "Motor" },
+      { key: "axis", title: "Axis actions (bidirectional)" },
+      { key: "single", title: "Single actions" },
+      { key: "axis_alias", title: "Axis individual aliases" },
+      { key: "engine", title: "Engine" },
     ];
 
     for (const grp of groups) {
@@ -124,7 +136,7 @@
       for (const act of items) {
         const opt = document.createElement("option");
         opt.value = act.name;
-        const suffix = act.parent_axis ? ` [eje: ${act.parent_axis}]` : "";
+        const suffix = act.parent_axis ? ` [axis: ${act.parent_axis}]` : "";
         opt.textContent = `${act.name} — ${act.label}${suffix}`;
         if (act.name === selectedAction) {
           opt.selected = true;
@@ -137,7 +149,7 @@
     if (!actionByName(selectedAction)) {
       const opt = document.createElement("option");
       opt.value = selectedAction;
-      opt.textContent = `${selectedAction} (desconocida)`;
+      opt.textContent = `${selectedAction} (unknown)`;
       opt.selected = true;
       select.prepend(opt);
     }
@@ -183,28 +195,28 @@
 
   function updateHeaderState(globalErrors) {
     const dirty = isDirty();
-    els.dirtyBadge.textContent = dirty ? "Cambios sin guardar" : "Guardado";
-    els.dirtyBadge.className = `status-pill ${dirty ? "is-dirty" : "is-clean"}`;
+    const showActions = dirty || state.saving;
+
+    els.dirtyBadge.textContent = "Saved";
+    els.dirtyBadge.className = "topbar-status status-pill is-clean";
+    els.dirtyBadge.classList.toggle("hidden", showActions);
+
+    // Show Discard and Save only when there are unsaved changes (or a save is in flight).
+    els.dirtyActions.classList.toggle("hidden", !showActions);
     els.discardBtn.disabled = !dirty || state.saving;
     els.saveBtn.disabled = !dirty || globalErrors.length > 0 || state.saving;
-    els.saveBtn.textContent = state.saving ? "Guardando..." : "Guardar";
+    els.saveBtn.textContent = state.saving ? "Saving..." : "Save";
 
     if (globalErrors.length > 0) {
       els.globalErrors.classList.remove("hidden");
       els.globalErrors.innerHTML =
-        "<strong>Revisa antes de guardar:</strong><ul>" +
+        "<strong>Review before saving:</strong><ul>" +
         globalErrors.map((err) => `<li>${escapeHtml(err)}</li>`).join("") +
         "</ul>";
     } else {
       els.globalErrors.classList.add("hidden");
       els.globalErrors.textContent = "";
     }
-  }
-
-  function escapeHtml(text) {
-    const div = document.createElement("div");
-    div.textContent = text;
-    return div.innerHTML;
   }
 
   function pickCompatibleGesture(currentGesture, targetKind) {
@@ -216,6 +228,181 @@
       candidates[0] ||
       null
     );
+  }
+
+  /**
+   * Builds the DOM card for a single binding rule in #bindings-list.
+   * Edit this function to customize what fields or controls appear in each list row.
+   */
+  function createBindingCard(rule, idx, ruleErrs) {
+    const actionMeta = actionByName(rule.action);
+    const kind = actionMeta ? actionMeta.kind : "single";
+
+    const card = document.createElement("article");
+    card.className = `binding-card${ruleErrs.length > 0 ? " has-error" : ""}`;
+
+    // Card header: index, action kind badge (Axis / Single), and Remove button
+    const header = document.createElement("div");
+    header.className = "card-header";
+
+    const title = document.createElement("div");
+    title.className = "card-title";
+    const indexSpan = document.createElement("span");
+    indexSpan.textContent = `Binding #${idx + 1}`;
+    const badge = document.createElement("span");
+    badge.className = `kind-badge is-${kind}`;
+    badge.textContent = kind === "axis" ? "Axis" : "Single";
+    title.append(indexSpan, badge);
+
+    const deleteBtn = document.createElement("button");
+    deleteBtn.type = "button";
+    deleteBtn.className = "btn btn-danger-ghost";
+    deleteBtn.textContent = "Remove";
+    deleteBtn.addEventListener("click", () => {
+      state.draft.splice(idx, 1);
+      render();
+    });
+
+    header.append(title, deleteBtn);
+
+    // Card grid: Hand, Action, and Gesture dropdowns
+    const grid = document.createElement("div");
+    grid.className = "card-grid";
+
+    const handField = document.createElement("div");
+    handField.className = "field";
+    const handLabel = document.createElement("label");
+    handLabel.textContent = "Hand";
+    const handSelect = document.createElement("select");
+    for (const h of state.catalog.hands) {
+      const opt = document.createElement("option");
+      opt.value = h.id;
+      opt.textContent = h.label;
+      if (h.id === rule.hand) opt.selected = true;
+      handSelect.appendChild(opt);
+    }
+    handSelect.addEventListener("change", (ev) => {
+      rule.hand = ev.target.value;
+      render();
+    });
+    handField.append(handLabel, handSelect);
+
+    const actionField = document.createElement("div");
+    actionField.className = "field";
+    const actionLabel = document.createElement("label");
+    actionLabel.textContent = "Action";
+    const actionSelect = renderActionSelect(rule.action);
+    actionSelect.addEventListener("change", (ev) => {
+      rule.action = ev.target.value;
+      const nextAction = actionByName(rule.action);
+      const targetKind = nextAction ? nextAction.kind : "single";
+      const currentGesture = gestureByName(rule.gesture);
+      if (!currentGesture || currentGesture.kind !== targetKind) {
+        const replacement = pickCompatibleGesture(rule.gesture, targetKind);
+        if (replacement) {
+          rule.gesture = replacement.name;
+          rule.fingers = [...replacement.default_fingers];
+        }
+      }
+      if (targetKind !== "axis") {
+        rule.invert = false;
+      }
+      render();
+    });
+    actionField.append(actionLabel, actionSelect);
+
+    const gestureField = document.createElement("div");
+    gestureField.className = "field";
+    const gestureLabel = document.createElement("label");
+    gestureLabel.textContent = "Gesture";
+    const gestureSelect = renderGestureSelect(rule.gesture, kind);
+    gestureSelect.addEventListener("change", (ev) => {
+      rule.gesture = ev.target.value;
+      const nextGesture = gestureByName(rule.gesture);
+      if (nextGesture && nextGesture.family === "pinch") {
+        const activeCount = rule.fingers.reduce((acc, v) => acc + (v ? 1 : 0), 0);
+        if (!rule.fingers[0] || activeCount < 2) {
+          rule.fingers = [...nextGesture.default_fingers];
+        }
+      }
+      render();
+    });
+    gestureField.append(gestureLabel, gestureSelect);
+
+    grid.append(handField, actionField, gestureField);
+
+    // Card footer: 5-finger mask toggles and optional axis inversion control
+    const footer = document.createElement("div");
+    footer.className = "card-footer";
+
+    const fingersBlock = document.createElement("div");
+    fingersBlock.className = "fingers-block";
+    const fingersLabel = document.createElement("span");
+    fingersLabel.className = "fingers-label";
+    fingersLabel.textContent = "Fingers:";
+
+    const fingerStrip = document.createElement("div");
+    fingerStrip.className = "finger-strip";
+    state.catalog.fingers.forEach((fingerMeta, fingerIdx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const active = Boolean(rule.fingers[fingerIdx]);
+      btn.className = `finger-btn${active ? " is-on" : ""}`;
+      btn.setAttribute("aria-pressed", String(active));
+      btn.textContent = fingerMeta.label;
+      btn.addEventListener("click", () => {
+        rule.fingers[fingerIdx] = rule.fingers[fingerIdx] ? 0 : 1;
+        render();
+      });
+      fingerStrip.appendChild(btn);
+    });
+
+    const maskCode = document.createElement("code");
+    maskCode.className = "mask-code";
+    maskCode.textContent = `[${rule.fingers.join(", ")}]`;
+
+    fingersBlock.append(fingersLabel, fingerStrip, maskCode);
+    footer.appendChild(fingersBlock);
+
+    if (kind === "axis") {
+      const axisOptions = document.createElement("div");
+      axisOptions.className = "axis-options";
+
+      const invertLabel = document.createElement("label");
+      invertLabel.className = "invert-toggle";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = Boolean(rule.invert);
+      checkbox.addEventListener("change", (ev) => {
+        rule.invert = ev.target.checked;
+        render();
+      });
+      const invertText = document.createElement("span");
+      invertText.textContent = "Invert direction";
+      invertLabel.append(checkbox, invertText);
+
+      const dirPreview = document.createElement("span");
+      dirPreview.className = "direction-preview";
+      if (actionMeta) {
+        const posTarget = rule.invert ? actionMeta.negative_label : actionMeta.positive_label;
+        const negTarget = rule.invert ? actionMeta.positive_label : actionMeta.negative_label;
+        dirPreview.textContent = `+ -> ${posTarget} | - -> ${negTarget}`;
+      }
+
+      axisOptions.append(invertLabel, dirPreview);
+      footer.appendChild(axisOptions);
+    }
+
+    card.append(header, grid, footer);
+
+    if (ruleErrs.length > 0) {
+      const errDiv = document.createElement("div");
+      errDiv.className = "card-error";
+      errDiv.textContent = ruleErrs.join(" ");
+      card.appendChild(errDiv);
+    }
+
+    return card;
   }
 
   function render() {
@@ -233,182 +420,15 @@
       empty.className = "empty-state";
       empty.textContent =
         state.draft.length === 0
-          ? "No hay enlaces configurados. Pulsa '+ Añadir enlace' para crear uno."
-          : "No hay enlaces para el filtro de mano seleccionado.";
+          ? "No bindings configured. Click '+ Add binding' to create one."
+          : "No bindings match the selected hand filter.";
       els.bindingsList.appendChild(empty);
       return;
     }
 
     for (const { rule, idx } of visibleIndices) {
-      const actionMeta = actionByName(rule.action);
-      const kind = actionMeta ? actionMeta.kind : "single";
       const ruleErrs = perRuleErrors.get(idx) || [];
-
-      const card = document.createElement("article");
-      card.className = `binding-card${ruleErrs.length > 0 ? " has-error" : ""}`;
-
-      // Header
-      const header = document.createElement("div");
-      header.className = "card-header";
-
-      const title = document.createElement("div");
-      title.className = "card-title";
-      const indexSpan = document.createElement("span");
-      indexSpan.textContent = `Enlace #${idx + 1}`;
-      const badge = document.createElement("span");
-      badge.className = `kind-badge is-${kind}`;
-      badge.textContent = kind === "axis" ? "Eje" : "Puntual";
-      title.append(indexSpan, badge);
-
-      const deleteBtn = document.createElement("button");
-      deleteBtn.type = "button";
-      deleteBtn.className = "btn btn-danger-ghost";
-      deleteBtn.textContent = "Eliminar";
-      deleteBtn.addEventListener("click", () => {
-        state.draft.splice(idx, 1);
-        render();
-      });
-
-      header.append(title, deleteBtn);
-
-      // Grid: hand, action, gesture
-      const grid = document.createElement("div");
-      grid.className = "card-grid";
-
-      const handField = document.createElement("div");
-      handField.className = "field";
-      const handLabel = document.createElement("label");
-      handLabel.textContent = "Mano";
-      const handSelect = document.createElement("select");
-      for (const h of state.catalog.hands) {
-        const opt = document.createElement("option");
-        opt.value = h.id;
-        opt.textContent = h.label;
-        if (h.id === rule.hand) opt.selected = true;
-        handSelect.appendChild(opt);
-      }
-      handSelect.addEventListener("change", (ev) => {
-        rule.hand = ev.target.value;
-        render();
-      });
-      handField.append(handLabel, handSelect);
-
-      const actionField = document.createElement("div");
-      actionField.className = "field";
-      const actionLabel = document.createElement("label");
-      actionLabel.textContent = "Acción";
-      const actionSelect = renderActionSelect(rule.action);
-      actionSelect.addEventListener("change", (ev) => {
-        rule.action = ev.target.value;
-        const nextAction = actionByName(rule.action);
-        const targetKind = nextAction ? nextAction.kind : "single";
-        const currentGesture = gestureByName(rule.gesture);
-        if (!currentGesture || currentGesture.kind !== targetKind) {
-          const replacement = pickCompatibleGesture(rule.gesture, targetKind);
-          if (replacement) {
-            rule.gesture = replacement.name;
-            rule.fingers = [...replacement.default_fingers];
-          }
-        }
-        if (targetKind !== "axis") {
-          rule.invert = false;
-        }
-        render();
-      });
-      actionField.append(actionLabel, actionSelect);
-
-      const gestureField = document.createElement("div");
-      gestureField.className = "field";
-      const gestureLabel = document.createElement("label");
-      gestureLabel.textContent = "Gesto";
-      const gestureSelect = renderGestureSelect(rule.gesture, kind);
-      gestureSelect.addEventListener("change", (ev) => {
-        rule.gesture = ev.target.value;
-        const nextGesture = gestureByName(rule.gesture);
-        if (nextGesture && nextGesture.family === "pinch") {
-          const activeCount = rule.fingers.reduce((acc, v) => acc + (v ? 1 : 0), 0);
-          if (!rule.fingers[0] || activeCount < 2) {
-            rule.fingers = [...nextGesture.default_fingers];
-          }
-        }
-        render();
-      });
-      gestureField.append(gestureLabel, gestureSelect);
-
-      grid.append(handField, actionField, gestureField);
-
-      // Footer: fingers + invert
-      const footer = document.createElement("div");
-      footer.className = "card-footer";
-
-      const fingersBlock = document.createElement("div");
-      fingersBlock.className = "fingers-block";
-      const fingersLabel = document.createElement("span");
-      fingersLabel.className = "fingers-label";
-      fingersLabel.textContent = "Dedos:";
-
-      const fingerStrip = document.createElement("div");
-      fingerStrip.className = "finger-strip";
-      state.catalog.fingers.forEach((fingerMeta, fingerIdx) => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        const active = Boolean(rule.fingers[fingerIdx]);
-        btn.className = `finger-btn${active ? " is-on" : ""}`;
-        btn.setAttribute("aria-pressed", String(active));
-        btn.textContent = fingerMeta.label;
-        btn.addEventListener("click", () => {
-          rule.fingers[fingerIdx] = rule.fingers[fingerIdx] ? 0 : 1;
-          render();
-        });
-        fingerStrip.appendChild(btn);
-      });
-
-      const maskCode = document.createElement("code");
-      maskCode.className = "mask-code";
-      maskCode.textContent = `[${rule.fingers.join(", ")}]`;
-
-      fingersBlock.append(fingersLabel, fingerStrip, maskCode);
-      footer.appendChild(fingersBlock);
-
-      if (kind === "axis") {
-        const axisOptions = document.createElement("div");
-        axisOptions.className = "axis-options";
-
-        const invertLabel = document.createElement("label");
-        invertLabel.className = "invert-toggle";
-        const checkbox = document.createElement("input");
-        checkbox.type = "checkbox";
-        checkbox.checked = Boolean(rule.invert);
-        checkbox.addEventListener("change", (ev) => {
-          rule.invert = ev.target.checked;
-          render();
-        });
-        const invertText = document.createElement("span");
-        invertText.textContent = "Invertir dirección";
-        invertLabel.append(checkbox, invertText);
-
-        const dirPreview = document.createElement("span");
-        dirPreview.className = "direction-preview";
-        if (actionMeta) {
-          const posTarget = rule.invert ? actionMeta.negative_label : actionMeta.positive_label;
-          const negTarget = rule.invert ? actionMeta.positive_label : actionMeta.negative_label;
-          dirPreview.textContent = `+ → ${posTarget} | - → ${negTarget}`;
-        }
-
-        axisOptions.append(invertLabel, dirPreview);
-        footer.appendChild(axisOptions);
-      }
-
-      card.append(header, grid, footer);
-
-      if (ruleErrs.length > 0) {
-        const errDiv = document.createElement("div");
-        errDiv.className = "card-error";
-        errDiv.textContent = ruleErrs.join(" ");
-        card.appendChild(errDiv);
-      }
-
-      els.bindingsList.appendChild(card);
+      els.bindingsList.appendChild(createBindingCard(rule, idx, ruleErrs));
     }
   }
 
@@ -445,15 +465,15 @@
       });
       const data = await response.json();
       if (!response.ok || !data.ok) {
-        const msg = (data.errors || ["Error al guardar la configuración."]).join(" ");
+        const msg = (data.errors || ["Failed to save configuration."]).join(" ");
         showToast(msg, "error");
         return;
       }
       state.draft = deepClone(data.bindings);
       state.savedJson = JSON.stringify(data.bindings);
-      showToast(`Guardado y aplicado (${data.saved_count} enlaces).`, "ok");
+      showToast(`Saved and applied (${data.saved_count} bindings).`, "ok");
     } catch (err) {
-      showToast(`Error de red: ${err.message}`, "error");
+      showToast(`Network error: ${err.message}`, "error");
     } finally {
       state.saving = false;
       render();
@@ -463,7 +483,7 @@
   function discardChanges() {
     if (!isDirty()) return;
     state.draft = JSON.parse(state.savedJson);
-    showToast("Cambios descartados.", "ok");
+    showToast("Changes discarded.", "ok");
     render();
   }
 
@@ -472,7 +492,7 @@
       const response = await fetch("/api/state");
       const data = await response.json();
       if (!response.ok || !data.ok) {
-        throw new Error((data.errors || ["No se pudo cargar el estado."]).join(" "));
+        throw new Error((data.errors || ["Failed to load configuration state."]).join(" "));
       }
       state.catalog = data.catalog;
       state.draft = deepClone(data.bindings);
@@ -481,7 +501,7 @@
       render();
     } catch (err) {
       els.globalErrors.classList.remove("hidden");
-      els.globalErrors.textContent = `Error inicializando la interfaz: ${err.message}`;
+      els.globalErrors.textContent = `Failed to initialize UI: ${err.message}`;
     }
   }
 

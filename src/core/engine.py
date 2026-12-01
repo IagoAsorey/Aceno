@@ -149,6 +149,7 @@ class GestureEngine:
         """Applies updated default bindings and rebuilds recognizers when default profile is active."""
         copied = {hand: list(rules) for hand, rules in new_bindings.items()}
         self.profiles["default"] = copied
+        # Refresh mtime snapshot so direct callbacks (e.g. --web-ui) do not trigger a redundant disk reload.
         self._config_mtime_ns = self._read_config_mtime_ns()
         if self.active_profile != "default":
             return

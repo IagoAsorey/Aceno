@@ -62,6 +62,8 @@ def replace_bindings_section(
     found_bindings = False
     in_bindings_block = False
 
+    # Track the contiguous [[bindings.*]] block span so comments before it stay intact
+    # and trailing sections (such as [profiles.*]) remain untouched.
     for line in lines:
         if _BINDING_HEADER_RE.match(line):
             found_bindings = True
@@ -110,6 +112,7 @@ def save_bindings(
     parsed_toml = tomllib.loads(updated_text)
     _parse_bindings(parsed_toml.get("bindings", {}))
 
+    # Write atomically in the same directory so a concurrent reader never sees a partial file.
     tmp_path: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(

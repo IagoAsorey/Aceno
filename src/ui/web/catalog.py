@@ -13,51 +13,57 @@ from src.gestures.registry import GestureRegistry
 
 _VALID_HANDS: tuple[str, ...] = ("Right", "Left", "Any")
 
+# Ordered to match the 5-element binary finger bitmask [thumb..pinky].
 _FINGER_ITEMS: list[dict[str, str]] = [
-    {"id": "thumb", "label": "Pulgar"},
-    {"id": "index", "label": "Índice"},
-    {"id": "middle", "label": "Corazón"},
-    {"id": "ring", "label": "Anular"},
-    {"id": "pinky", "label": "Meñique"},
+    {"id": "thumb", "label": "Thumb"},
+    {"id": "index", "label": "Index"},
+    {"id": "middle", "label": "Middle"},
+    {"id": "ring", "label": "Ring"},
+    {"id": "pinky", "label": "Pinky"},
 ]
 
 _GESTURE_LABELS: dict[str, str] = {
-    "pinch_wheel": "Rueda con pellizco",
-    "pose_wheel": "Rueda con pose",
-    "pinch_swipe_horizontal": "Deslizar horizontal con pellizco",
-    "pinch_swipe_vertical": "Deslizar vertical con pellizco",
-    "pose_swipe_horizontal": "Deslizar horizontal con pose",
-    "pose_swipe_vertical": "Deslizar vertical con pose",
-    "pinch": "Pellizco",
-    "pinch_wheel_right": "Pellizco rueda derecha",
-    "pinch_wheel_left": "Pellizco rueda izquierda",
-    "pinch_swipe_up": "Pellizco deslizar arriba",
-    "pinch_swipe_down": "Pellizco deslizar abajo",
-    "pinch_swipe_left": "Pellizco deslizar izquierda",
-    "pinch_swipe_right": "Pellizco deslizar derecha",
-    "pose": "Pose mantenida",
-    "pose_wheel_right": "Pose rueda derecha",
-    "pose_wheel_left": "Pose rueda izquierda",
-    "pose_swipe_up": "Pose deslizar arriba",
-    "pose_swipe_down": "Pose deslizar abajo",
-    "pose_swipe_left": "Pose deslizar izquierda",
-    "pose_swipe_right": "Pose deslizar derecha",
+    "pinch": "Pinch",
+    "pinch_wheel": "Pinch wheel",
+    "pinch_wheel_right": "Pinch wheel right",
+    "pinch_wheel_left": "Pinch wheel left",
+    "pinch_swipe_horizontal": "Pinch swipe horizontal",
+    "pinch_swipe_vertical": "Pinch swipe vertical",
+    "pinch_swipe_up": "Pinch swipe up",
+    "pinch_swipe_down": "Pinch swipe down",
+    "pinch_swipe_left": "Pinch swipe left",
+    "pinch_swipe_right": "Pinch swipe right",
+
+    "pose": "Pose hold",
+    "pose_wheel": "Pose wheel",
+    "pose_wheel_right": "Pose wheel right",
+    "pose_wheel_left": "Pose wheel left",
+    "pose_swipe_horizontal": "Pose swipe horizontal",
+    "pose_swipe_vertical": "Pose swipe vertical",
+    "pose_swipe_up": "Pose swipe up",
+    "pose_swipe_down": "Pose swipe down",
+    "pose_swipe_left": "Pose swipe left",
+    "pose_swipe_right": "Pose swipe right",
 }
 
 
 def _humanize_gesture(name: str) -> str:
+    """Returns a readable display label for a gesture identifier."""
     return _GESTURE_LABELS.get(name, name.replace("_", " ").capitalize())
 
 
 def _gesture_family(name: str) -> str:
+    """Classifies a gesture name into either 'pinch' or 'pose'."""
     return "pinch" if name.startswith("pinch") else "pose"
 
 
 def _build_actions_catalog(app_config: AppConfig) -> list[dict[str, Any]]:
-    """Introspects registered actions (axis, single, alias, and engine)."""
+    """Introspects registered actions into axis, single, alias, and engine entries."""
     raw_actions = create_actions(app_config.actions)
-    axis_child_parent: dict[int, str] = {}
 
+    # Track BaseActions that belong to a parent AxisAction so the UI can
+    # group individual aliases (e.g. volume_up) separately from standalone actions.
+    axis_child_parent: dict[int, str] = {}
     for action_name, action in raw_actions.items():
         if isinstance(action, AxisAction):
             axis_child_parent[id(action.positive)] = action_name
@@ -89,6 +95,7 @@ def _build_actions_catalog(app_config: AppConfig) -> list[dict[str, Any]]:
                 }
             )
 
+    # Include built-in engine control actions wired by GestureEngine at runtime.
     engine_defaults = [
         ("toggle_pause", "PAUSED / RESUMED"),
         ("next_profile", "NEXT PROFILE"),
@@ -110,7 +117,7 @@ def _build_actions_catalog(app_config: AppConfig) -> list[dict[str, Any]]:
 
 
 def _build_gestures_catalog() -> list[dict[str, Any]]:
-    """Introspects axis and discrete gesture definitions from GestureRegistry and AXIS_GESTURES."""
+    """Introspects axis and discrete gesture definitions from GestureRegistry."""
     registry = GestureRegistry()
     specs = registry._specs
     event_to_spec = registry._event_to_key
@@ -156,9 +163,9 @@ def build_catalog(app_config: AppConfig) -> dict[str, Any]:
         "actions": _build_actions_catalog(app_config),
         "gestures": _build_gestures_catalog(),
         "hands": [
-            {"id": "Right", "label": "Derecha (Right)"},
-            {"id": "Left", "label": "Izquierda (Left)"},
-            {"id": "Any", "label": "Cualquiera (Any)"},
+            {"id": "Right", "label": "Right"},
+            {"id": "Left", "label": "Left"},
+            {"id": "Any", "label": "Any"},
         ],
         "fingers": list(_FINGER_ITEMS),
     }
@@ -205,7 +212,7 @@ def validate_and_parse_bindings_payload(
 ) -> tuple[dict[str, list[BindingRule]], list[str]]:
     """Validates raw binding rules from the Web UI and converts them to BindingRule mappings."""
     if not isinstance(raw_rules, list):
-        return {}, ["El campo 'bindings' debe ser una lista de reglas."]
+        return {}, ["The 'bindings' field must be a list of rules."]
 
     actions_by_name = {a["name"]: a for a in catalog["actions"]}
     gestures_by_name = {g["name"]: g for g in catalog["gestures"]}
@@ -215,9 +222,9 @@ def validate_and_parse_bindings_payload(
     seen_keys: dict[tuple[str, str, tuple[str, ...]], int] = {}
 
     for idx, item in enumerate(raw_rules):
-        prefix = f"Enlace #{idx + 1}"
+        prefix = f"Binding #{idx + 1}"
         if not isinstance(item, dict):
-            errors.append(f"{prefix}: formato inválido.")
+            errors.append(f"{prefix}: invalid entry format.")
             continue
 
         hand = item.get("hand")
@@ -227,24 +234,23 @@ def validate_and_parse_bindings_payload(
 
         if hand not in _VALID_HANDS:
             errors.append(
-                f"{prefix}: mano '{hand}' no válida (usa Right, Left o Any)."
+                f"{prefix}: invalid hand '{hand}' (expected Right, Left, or Any)."
             )
             continue
 
         gesture_meta = gestures_by_name.get(gesture) if isinstance(gesture, str) else None
         if gesture_meta is None:
-            errors.append(f"{prefix}: gesto desconocido '{gesture}'.")
+            errors.append(f"{prefix}: unknown gesture '{gesture}'.")
             continue
 
         action_meta = actions_by_name.get(action) if isinstance(action, str) else None
         if action_meta is None:
-            errors.append(f"{prefix}: acción desconocida '{action}'.")
+            errors.append(f"{prefix}: unknown action '{action}'.")
             continue
 
         if gesture_meta["kind"] != action_meta["kind"]:
-            expected_kind = "eje" if action_meta["kind"] == "axis" else "puntual"
             errors.append(
-                f"{prefix}: '{action}' es una acción {expected_kind} y no es compatible con '{gesture}'."
+                f"{prefix}: '{action}' is a {action_meta['kind']} action and is incompatible with '{gesture}'."
             )
             continue
 
@@ -254,20 +260,21 @@ def validate_and_parse_bindings_payload(
             or not all(isinstance(v, (int, bool)) and int(v) in (0, 1) for v in raw_fingers)
         ):
             errors.append(
-                f"{prefix}: 'fingers' debe ser una lista de 5 valores 0/1."
+                f"{prefix}: 'fingers' must be a 5-element list of 0/1 values."
             )
             continue
 
         mask = [int(bool(v)) for v in raw_fingers]
         active_count = sum(mask)
         if active_count == 0:
-            errors.append(f"{prefix}: selecciona al menos un dedo.")
+            errors.append(f"{prefix}: select at least one finger.")
             continue
 
+        # Pinch detectors measure distance from Thumb to the selected finger(s).
         if gesture_meta["family"] == "pinch":
             if mask[0] != 1 or active_count < 2:
                 errors.append(
-                    f"{prefix}: los gestos de tipo pellizco ('{gesture}') requieren el pulgar y al menos otro dedo."
+                    f"{prefix}: pinch gestures ('{gesture}') require Thumb and at least one other finger."
                 )
                 continue
 
@@ -278,11 +285,12 @@ def validate_and_parse_bindings_payload(
         if dedup_key in seen_keys:
             other_idx = seen_keys[dedup_key]
             errors.append(
-                f"{prefix}: regla duplicada con el Enlace #{other_idx + 1} ({hand} + {gesture} + {mask})."
+                f"{prefix}: duplicate binding with Binding #{other_idx + 1} ({hand} + {gesture} + {mask})."
             )
             continue
         seen_keys[dedup_key] = idx
 
+        # Direction inversion only applies to bidirectional axis gestures.
         invert = bool(item.get("invert", False)) if gesture_meta["kind"] == "axis" else False
         grouped.setdefault(hand, []).append(
             BindingRule(

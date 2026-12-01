@@ -1,3 +1,7 @@
+/* ==========================================================================
+   Theme Tokens (overridden dynamically by /theme.css when Omarchy is active)
+   ========================================================================== */
+
 :root {
   --bg: #111318;
   --surface: #191c24;
@@ -13,6 +17,10 @@
   --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
+
+/* ==========================================================================
+   Base Layout
+   ========================================================================== */
 
 * {
   box-sizing: border-box;
@@ -33,16 +41,28 @@ body {
   padding: 24px 20px 64px;
 }
 
+/* ==========================================================================
+   Top Bar & Contextual Dirty Actions
+   ========================================================================== */
+
 .topbar {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "brand badge"
+    "brand actions";
+  align-items: start;
+  column-gap: 16px;
+  row-gap: 0;
   padding: 18px 20px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+}
+
+.brand {
+  grid-area: brand;
+  min-width: 0;
 }
 
 .brand h1 {
@@ -56,6 +76,7 @@ body {
   margin: 4px 0 0;
   font-size: 0.85rem;
   color: var(--muted);
+  word-break: break-word;
 }
 
 .subtitle code {
@@ -67,11 +88,38 @@ body {
   border-radius: 6px;
 }
 
-.topbar-actions {
+.topbar-status {
+  grid-area: badge;
+  justify-self: end;
+  white-space: nowrap;
+}
+
+.topbar-buttons {
+  grid-area: actions;
+  justify-self: end;
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    grid-template-areas:
+      "brand badge"
+      "actions actions";
+    padding: 14px 16px;
+  }
+
+  .topbar-buttons {
+    width: 100%;
+    justify-content: stretch;
+    margin-top: 10px;
+  }
+
+  .topbar-buttons .btn {
+    flex: 1 1 0;
+  }
 }
 
 .status-pill {
@@ -93,6 +141,10 @@ body {
   background: rgba(251, 191, 36, 0.14);
   border-color: rgba(251, 191, 36, 0.35);
 }
+
+/* ==========================================================================
+   Buttons
+   ========================================================================== */
 
 .btn {
   appearance: none;
@@ -153,6 +205,10 @@ body {
   border-color: rgba(248, 113, 113, 0.25);
 }
 
+/* ==========================================================================
+   Hand Filter Toolbar
+   ========================================================================== */
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -196,11 +252,9 @@ body {
   background: rgba(255, 255, 255, 0.08);
 }
 
-.hint-text {
-  margin: 0;
-  font-size: 0.84rem;
-  color: var(--muted);
-}
+/* ==========================================================================
+   Validation Alerts
+   ========================================================================== */
 
 .alert {
   margin-top: 14px;
@@ -219,6 +273,10 @@ body {
   margin: 6px 0 0 18px;
   padding: 0;
 }
+
+/* ==========================================================================
+   Bindings List & Binding Cards (edit here to style each binding row)
+   ========================================================================== */
 
 .bindings-list {
   display: flex;
@@ -323,6 +381,10 @@ body {
   border-color: var(--accent);
 }
 
+/* ==========================================================================
+   Card Footer (Finger Mask & Axis Direction Controls)
+   ========================================================================== */
+
 .card-footer {
   margin-top: 14px;
   padding-top: 12px;
@@ -414,6 +476,26 @@ body {
   font-weight: 600;
 }
 
+/* ==========================================================================
+   List Footer Actions (+ Add binding)
+   ========================================================================== */
+
+.list-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+@media (max-width: 640px) {
+  .list-actions .btn {
+    width: 100%;
+  }
+}
+
+/* ==========================================================================
+   Toast & Utilities
+   ========================================================================== */
+
 .toast {
   position: fixed;
   right: 20px;
@@ -440,5 +522,5 @@ body {
 }
 
 .hidden {
-  display: none;
+  display: none !important;
 }
