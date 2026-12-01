@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 
 from src.actions.base import AxisAction, BaseAction
 from src.actions.registry import create_actions
-from src.config.schema import AppConfig, BindingRule
+from src.config.schema import AppConfig, BindingRule, GestureConfig
 from src.config.writer import fingers_to_mask
 from src.core.types import AXIS_GESTURES, FINGER_NAMES
 from src.gestures.registry import GestureRegistry
@@ -72,6 +72,7 @@ def _build_actions_catalog(app_config: AppConfig) -> list[dict[str, Any]]:
     catalog_actions: list[dict[str, Any]] = []
     for action_name, action in raw_actions.items():
         if isinstance(action, AxisAction):
+            step_spec = action.step_spec
             catalog_actions.append(
                 {
                     "name": action_name,
@@ -81,6 +82,16 @@ def _build_actions_catalog(app_config: AppConfig) -> list[dict[str, Any]]:
                     "positive_label": action.positive.label,
                     "negative_label": action.negative.label,
                     "parent_axis": None,
+                    "step": (
+                        {
+                            "default": step_spec.default,
+                            "min": step_spec.min_value,
+                            "max": step_spec.max_value,
+                            "unit": step_spec.unit,
+                        }
+                        if step_spec is not None
+                        else None
+                    ),
                 }
             )
         elif isinstance(action, BaseAction):
@@ -92,6 +103,7 @@ def _build_actions_catalog(app_config: AppConfig) -> list[dict[str, Any]]:
                     "kind": "single",
                     "group": "axis_alias" if parent_axis else "single",
                     "parent_axis": parent_axis,
+                    "step": None,
                 }
             )
 
@@ -110,13 +122,41 @@ def _build_actions_catalog(app_config: AppConfig) -> list[dict[str, Any]]:
                     "kind": "single",
                     "group": "engine",
                     "parent_axis": None,
+                    "step": None,
                 }
             )
 
     return catalog_actions
 
 
-def _build_gestures_catalog() -> list[dict[str, Any]]:
+def _movement_meta_for_spec(
+    spec_key: Optional[str], gesture_cfg: GestureConfig
+) -> Optional[dict[str, Any]]:
+    """Returns displacement/angle slider metadata for swipe or wheel gesture families."""
+    if not spec_key:
+        return None
+    if spec_key.endswith("_swipe"):
+        return {
+            "kind": "swipe",
+            "default_threshold": gesture_cfg.swipe_step_threshold,
+            "min_threshold": 0.015,
+            "max_threshold": 0.20,
+            "step_threshold": 0.005,
+            "unit": "",
+        }
+    if spec_key.endswith("_wheel"):
+        return {
+            "kind": "wheel",
+            "default_threshold": gesture_cfg.wheel_angle_threshold,
+            "min_threshold": 0.08,
+            "max_threshold": 0.80,
+            "step_threshold": 0.02,
+            "unit": "rad",
+        }
+    return None
+
+
+def _build_gestures_catalog(gesture_cfg: GestureConfig) -> list[dict[str, Any]]:
     """Introspects axis and discrete gesture definitions from GestureRegistry."""
     registry = GestureRegistry()
     specs = registry._specs
@@ -138,11 +178,13 @@ def _build_gestures_catalog() -> list[dict[str, Any]]:
                 "default_fingers": default_mask,
                 "positive_event": pos_event,
                 "negative_event": neg_event,
+                "movement": _movement_meta_for_spec(spec_key, gesture_cfg),
             }
         )
 
     for spec in specs.values():
         default_mask = fingers_to_mask(spec.default_fingers)
+        movement = _movement_meta_for_spec(spec.key, gesture_cfg)
         for event_name in spec.event_names:
             gestures.append(
                 {
@@ -151,6 +193,7 @@ def _build_gestures_catalog() -> list[dict[str, Any]]:
                     "kind": "single",
                     "family": _gesture_family(event_name),
                     "default_fingers": list(default_mask),
+                    "movement": movement,
                 }
             )
 
@@ -161,7 +204,7 @@ def build_catalog(app_config: AppConfig) -> dict[str, Any]:
     """Builds the dynamic action, gesture, hand, and finger metadata catalog."""
     return {
         "actions": _build_actions_catalog(app_config),
-        "gestures": _build_gestures_catalog(),
+        "gestures": _build_gestures_catalog(app_config.gestures),
         "hands": [
             {"id": "Right", "label": "Right"},
             {"id": "Left", "label": "Left"},
@@ -201,6 +244,8 @@ def serialize_bindings(
                     "fingers": mask,
                     "action": rule.action,
                     "invert": bool(rule.invert),
+                    "threshold": rule.threshold,
+                    "step": rule.step,
                 }
             )
     return serialized
@@ -290,7 +335,39 @@ def validate_and_parse_bindings_payload(
             continue
         seen_keys[dedup_key] = idx
 
-        # Direction inversion only applies to bidirectional axis gestures.
+        # Direction inversion and movement tuning apply to movement-based gestures.
+        movement_meta = gesture_meta.get("movement")
+        raw_threshold = item.get("threshold")
+        threshold: Optional[float] = None
+        if raw_threshold is not None and movement_meta is not None:
+            if isinstance(raw_threshold, bool) or not isinstance(raw_threshold, (int, float)):
+                errors.append(f"{prefix}: 'threshold' must be a number.")
+                continue
+            val = float(raw_threshold)
+            min_t = float(movement_meta["min_threshold"])
+            max_t = float(movement_meta["max_threshold"])
+            if val < (min_t - 1e-6) or val > (max_t + 1e-6):
+                errors.append(
+                    f"{prefix}: 'threshold' ({val}) must be between {min_t} and {max_t}."
+                )
+                continue
+            default_t = float(movement_meta["default_threshold"])
+            threshold = None if abs(val - default_t) <= 1e-6 else round(val, 4)
+
+        step_meta = action_meta.get("step")
+        raw_step = item.get("step")
+        step: Optional[int] = None
+        if raw_step is not None and step_meta is not None:
+            if isinstance(raw_step, bool) or not isinstance(raw_step, int):
+                errors.append(f"{prefix}: 'step' must be an integer.")
+                continue
+            if raw_step < int(step_meta["min"]) or raw_step > int(step_meta["max"]):
+                errors.append(
+                    f"{prefix}: 'step' ({raw_step}) must be between {step_meta['min']} and {step_meta['max']}."
+                )
+                continue
+            step = None if raw_step == int(step_meta["default"]) else int(raw_step)
+
         invert = bool(item.get("invert", False)) if gesture_meta["kind"] == "axis" else False
         grouped.setdefault(hand, []).append(
             BindingRule(
@@ -298,6 +375,8 @@ def validate_and_parse_bindings_payload(
                 action=action,
                 fingers=fingers_tuple,
                 invert=invert,
+                threshold=threshold,
+                step=step,
             )
         )
 

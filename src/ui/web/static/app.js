@@ -117,6 +117,13 @@
         seen.set(key, idx);
       }
 
+      if (actionMeta?.step && rule.step !== null && rule.step !== undefined) {
+        const s = Number(rule.step);
+        if (!Number.isInteger(s) || s < actionMeta.step.min || s > actionMeta.step.max) {
+          ruleErrs.push(`Step must be an integer between ${actionMeta.step.min} and ${actionMeta.step.max}.`);
+        }
+      }
+
       if (ruleErrs.length > 0) {
         perRuleErrors.set(idx, ruleErrs);
         globalErrors.push(`${rule.hand} · ${rule.action}: ${ruleErrs[0]}`);
@@ -371,6 +378,135 @@
     return svg;
   }
 
+  function formatThresholdReadout(value, movementMeta, isDefault) {
+    const num = Number(value);
+    const suffix = isDefault ? " (default)" : "";
+    if (movementMeta.kind === "wheel") {
+      const deg = Math.round((num * 180) / Math.PI);
+      return `${deg}\u00B0 (${num.toFixed(2)} rad)${suffix}`;
+    }
+    return `${num.toFixed(3)}${suffix}`;
+  }
+
+  /**
+   * Builds per-binding axis movement controls: travel threshold slider
+   * and an inline gradual action step input when supported by the action.
+   */
+  function createAxisTuningSection(rule, actionMeta, gestureMeta) {
+    const movement = gestureMeta?.movement;
+    if (!movement) return null;
+
+    const hasStep = Boolean(actionMeta?.step);
+    const section = document.createElement("div");
+    section.className = `axis-tuning${hasStep ? " has-step" : ""}`;
+
+    // 1. Travel (displacement / angle threshold) slider
+    const travelRow = document.createElement("div");
+    travelRow.className = "tuning-row";
+
+    const currentThreshold =
+      rule.threshold !== null && rule.threshold !== undefined
+        ? Number(rule.threshold)
+        : Number(movement.default_threshold);
+
+    const labelRow = document.createElement("div");
+    labelRow.className = "tuning-label-row";
+    const travelLabel = document.createElement("span");
+    travelLabel.textContent = movement.kind === "wheel" ? "Rotation" : "Travel";
+    const readout = document.createElement("span");
+    readout.className = "tuning-readout";
+    readout.textContent = formatThresholdReadout(
+      currentThreshold,
+      movement,
+      rule.threshold === null || rule.threshold === undefined
+    );
+    labelRow.append(travelLabel, readout);
+
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.className = "tuning-slider";
+    slider.min = String(movement.min_threshold);
+    slider.max = String(movement.max_threshold);
+    slider.step = String(movement.step_threshold);
+    slider.value = String(currentThreshold);
+
+    slider.addEventListener("input", () => {
+      const val = Number(slider.value);
+      const isDefault = Math.abs(val - Number(movement.default_threshold)) <= 1e-6;
+      rule.threshold = isDefault ? null : Number(val.toFixed(4));
+      readout.textContent = formatThresholdReadout(val, movement, isDefault);
+      updateHeaderState(validateDraft().globalErrors);
+    });
+    slider.addEventListener("change", () => render());
+
+    const hints = document.createElement("div");
+    hints.className = "tuning-scale-hints";
+    const shortHint = document.createElement("span");
+    shortHint.textContent = "Short";
+    const longHint = document.createElement("span");
+    longHint.textContent = "Long";
+    hints.append(shortHint, longHint);
+
+    travelRow.append(labelRow, slider, hints);
+    section.appendChild(travelRow);
+
+    // 2. Inline action Step (%) aligned beside the slider
+    if (hasStep) {
+      const stepSpec = actionMeta.step;
+      const stepWrap = document.createElement("label");
+      stepWrap.className = "step-control";
+
+      const stepLabel = document.createElement("span");
+      stepLabel.textContent = "Step";
+
+      const inputWrap = document.createElement("div");
+      inputWrap.className = "step-input-wrap";
+
+      const stepInput = document.createElement("input");
+      stepInput.type = "number";
+      stepInput.className = "step-input";
+      stepInput.min = String(stepSpec.min);
+      stepInput.max = String(stepSpec.max);
+      stepInput.step = "1";
+      const activeStep =
+        rule.step !== null && rule.step !== undefined ? rule.step : stepSpec.default;
+      stepInput.value = String(activeStep);
+
+      stepInput.addEventListener("input", () => {
+        if (stepInput.value === "") {
+          rule.step = null;
+        } else {
+          const parsed = Number(stepInput.value);
+          rule.step = parsed === stepSpec.default ? null : parsed;
+        }
+        updateHeaderState(validateDraft().globalErrors);
+      });
+
+      stepInput.addEventListener("change", () => {
+        if (stepInput.value === "") {
+          rule.step = null;
+        } else {
+          const clamped = Math.max(
+            stepSpec.min,
+            Math.min(stepSpec.max, Math.round(Number(stepInput.value) || stepSpec.default))
+          );
+          rule.step = clamped === stepSpec.default ? null : clamped;
+        }
+        render();
+      });
+
+      const unitSpan = document.createElement("span");
+      unitSpan.className = "step-unit";
+      unitSpan.textContent = stepSpec.unit || "";
+
+      inputWrap.append(stepInput, unitSpan);
+      stepWrap.append(stepLabel, inputWrap);
+      section.appendChild(stepWrap);
+    }
+
+    return section;
+  }
+
   /**
    * Builds the DOM card for a single binding rule inside a hand column.
    * Layout: interactive SVG hand + mask on the left, Action/Gesture dropdowns and Remove on the right.
@@ -427,10 +563,15 @@
         if (replacement) {
           rule.gesture = replacement.name;
           rule.fingers = [...replacement.default_fingers];
+          rule.threshold = null;
         }
       }
       if (targetKind !== "axis") {
         rule.invert = false;
+        rule.threshold = null;
+        rule.step = null;
+      } else if (!nextAction?.step) {
+        rule.step = null;
       }
       render();
     });
@@ -470,8 +611,12 @@
 
     const gestureSelect = renderGestureSelect(rule.gesture, kind);
     gestureSelect.addEventListener("change", (ev) => {
+      const prevGesture = gestureByName(rule.gesture);
       rule.gesture = ev.target.value;
       const nextGesture = gestureByName(rule.gesture);
+      if (prevGesture?.movement?.kind !== nextGesture?.movement?.kind) {
+        rule.threshold = null;
+      }
       if (nextGesture && nextGesture.family === "pinch") {
         const activeCount = rule.fingers.reduce((acc, v) => acc + (v ? 1 : 0), 0);
         if (!rule.fingers[0] || activeCount < 2) {
@@ -483,6 +628,13 @@
     gestureField.append(gestureHeader, gestureSelect);
 
     fields.append(actionField, gestureField);
+
+    if (kind === "axis") {
+      const tuningSection = createAxisTuningSection(rule, actionMeta, gestureMeta);
+      if (tuningSection) {
+        fields.appendChild(tuningSection);
+      }
+    }
 
     const bottomRow = document.createElement("div");
     bottomRow.className = "card-bottom-row";
@@ -801,6 +953,8 @@
       fingers: [...defaultGesture.default_fingers],
       action: defaultAction.name,
       invert: false,
+      threshold: null,
+      step: null,
     });
     render();
   }

@@ -82,24 +82,28 @@ brightness_step = 10
 
 # Bindings: [thumb, index, middle, ring, pinky]
 # Axis gestures: pinch_wheel, pose_wheel, pinch_swipe_horizontal, pinch_swipe_vertical,
-#                pose_swipe_horizontal, pose_swipe_vertical (optional: invert = true)
-
-[[bindings.Right]]
-gesture = "pose_swipe_horizontal"
-fingers = [0, 1, 0, 0, 0]
-action = "media_track"
+#                pose_swipe_horizontal, pose_swipe_vertical
+#                (optional: invert, threshold, step)
 
 [[bindings.Right]]
 gesture = "pinch_wheel"
 fingers = [1, 1, 1, 0, 0]
 action = "volume"
-
-[[bindings.Right]]
-gesture = "pinch"
-fingers = [1, 1, 0, 0, 0]
-action = "play_pause"
+threshold = 0.08
+step = 15
 
 [[bindings.Left]]
 gesture = "pose_swipe_horizontal"
 fingers = [0, 1, 1, 1, 1]
 action = "media_track"
+threshold = 0.07
+
+[[bindings.Any]]
+gesture = "pinch_swipe_horizontal"
+fingers = [1, 0, 1, 0, 0]
+action = "volume"
+
+[[bindings.Any]]
+gesture = "pinch"
+fingers = [1, 1, 0, 0, 0]
+action = "play_pause"
