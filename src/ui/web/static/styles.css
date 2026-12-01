@@ -357,7 +357,10 @@ body {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 16px 18px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   transition: border-color 0.15s ease, opacity 0.15s ease;
 }
 
@@ -396,35 +399,104 @@ body.is-dragging-card * {
   border-color: rgba(248, 113, 113, 0.65);
 }
 
-.card-header {
+.card-body {
+  display: grid;
+  grid-template-columns: 126px minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+@media (max-width: 500px) {
+  .card-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.card-hand-pane {
   display: flex;
-  justify-content: space-between;
+  flex-direction: column;
   align-items: center;
-  margin-bottom: 12px;
-  gap: 10px;
-}
-
-.card-title {
-  display: inline-flex;
-  align-items: center;
+  justify-content: center;
   gap: 8px;
-  font-size: 0.84rem;
-  font-weight: 700;
-  color: var(--muted);
+  padding: 6px 4px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 10px;
 }
 
-.drag-handle {
+.hand-svg {
+  width: 112px;
+  height: 128px;
+  display: block;
+  overflow: visible;
+}
+
+.hand-palm {
+  fill: var(--surface-elevated);
+  stroke: var(--border);
+  stroke-width: 2;
+}
+
+.svg-finger {
+  cursor: pointer;
+  outline: none;
+}
+
+.svg-finger .finger-shape {
+  fill: var(--surface-elevated);
+  stroke: var(--border);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: fill 0.15s ease, stroke 0.15s ease, opacity 0.15s ease;
+}
+
+.svg-finger.is-active .finger-shape {
+  fill: rgba(76, 141, 255, 0.34);
+  stroke: var(--accent);
+}
+
+.svg-finger.is-folded .finger-shape {
+  fill: rgba(152, 162, 179, 0.14);
+  stroke: var(--border);
+}
+
+.svg-finger:hover .finger-shape,
+.svg-finger:focus-visible .finger-shape {
+  stroke: var(--accent);
+}
+
+.pinch-ring {
+  fill: rgba(76, 141, 255, 0.22);
+  stroke: var(--accent);
+  stroke-width: 1.8;
+  pointer-events: none;
+}
+
+.pinch-dot {
+  fill: var(--accent);
+  pointer-events: none;
+}
+
+.mask-code {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
   color: var(--muted);
-  cursor: grab;
-  user-select: none;
-  touch-action: none;
-  letter-spacing: -1px;
-  font-size: 0.95rem;
-  line-height: 1;
+  background: rgba(255, 255, 255, 0.04);
+  padding: 2px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.card-controls-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
 }
 
 .kind-badge {
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -442,20 +514,10 @@ body.is-dragging-card * {
   color: var(--ok);
 }
 
-.card-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-}
-
-.hand-column--full .card-grid {
-  grid-template-columns: 140px minmax(0, 1fr) minmax(0, 1fr);
-}
-
-@media (max-width: 780px) {
-  .hand-column--full .card-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.card-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .field {
@@ -464,10 +526,74 @@ body.is-dragging-card * {
   gap: 5px;
 }
 
+.field-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+}
+
 .field label {
   font-size: 0.78rem;
   font-weight: 600;
   color: var(--muted);
+}
+
+/* Invert direction toggle pill + hover tooltip */
+.invert-btn {
+  position: relative;
+  appearance: none;
+  background: var(--surface-elevated);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.invert-btn:hover,
+.invert-btn:focus-visible {
+  color: var(--text);
+  border-color: var(--accent);
+  outline: none;
+}
+
+.invert-btn.is-active {
+  background: rgba(251, 191, 36, 0.16);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: var(--warn);
+}
+
+.invert-btn[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transform: translateY(4px);
+  pointer-events: none;
+  transition: opacity 0.12s ease, transform 0.12s ease;
+  z-index: 30;
+}
+
+.invert-btn[data-tooltip]:hover::after,
+.invert-btn[data-tooltip]:focus-visible::after {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .field select {
@@ -487,95 +613,21 @@ body.is-dragging-card * {
 }
 
 /* ==========================================================================
-   Card Footer (Finger Mask & Axis Direction Controls)
+   Card Bottom Row (Bottom-Right Remove Button)
    ========================================================================== */
 
-.card-footer {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+.card-bottom-row {
+  margin-top: auto;
+  padding-top: 4px;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 14px;
+  justify-content: flex-end;
 }
 
-.fingers-block {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.fingers-label {
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--muted);
-  margin-right: 4px;
-}
-
-.finger-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.finger-btn {
-  background: var(--surface-elevated);
-  color: var(--muted);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 5px 10px;
-  font-size: 0.82rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.12s ease;
-}
-
-.finger-btn.is-on {
-  background: rgba(76, 141, 255, 0.22);
-  border-color: var(--accent);
-  color: var(--text);
-}
-
-.mask-code {
-  font-family: var(--font-mono);
-  font-size: 0.78rem;
-  color: var(--muted);
-  margin-left: 4px;
-}
-
-.axis-options {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-
-.invert-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.invert-toggle input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--accent);
-}
-
-.direction-preview {
-  font-family: var(--font-mono);
-  font-size: 0.78rem;
-  color: var(--muted);
+.btn-remove {
+  margin-left: auto;
 }
 
 .card-error {
-  margin-top: 10px;
   font-size: 0.83rem;
   color: var(--danger);
   font-weight: 600;

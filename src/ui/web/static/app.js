@@ -106,10 +106,12 @@
       const key = `${rule.hand}|${rule.gesture}|${(rule.fingers || []).join(",")}`;
       if (seen.has(key)) {
         const firstIdx = seen.get(key);
-        const dupMsg = `Duplicate binding with #${firstIdx + 1} (${rule.hand}, ${rule.gesture}, [${rule.fingers.join(", ")}]).`;
+        const dupMsg = `Duplicate binding (${rule.hand}, ${rule.gesture}, [${rule.fingers.join(", ")}]).`;
         ruleErrs.push(dupMsg);
         const prevErrs = perRuleErrors.get(firstIdx) || [];
-        prevErrs.push(`Duplicate with #${idx + 1}.`);
+        if (!prevErrs.includes(dupMsg)) {
+          prevErrs.push(dupMsg);
+        }
         perRuleErrors.set(firstIdx, prevErrs);
       } else {
         seen.set(key, idx);
@@ -117,7 +119,7 @@
 
       if (ruleErrs.length > 0) {
         perRuleErrors.set(idx, ruleErrs);
-        globalErrors.push(`Binding #${idx + 1}: ${ruleErrs[0]}`);
+        globalErrors.push(`${rule.hand} · ${rule.action}: ${ruleErrs[0]}`);
       }
     });
 
@@ -235,74 +237,185 @@
     );
   }
 
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  // Vector paths in a 140x160 coordinate space representing the Right hand (and Both/Any default).
+  // Mirrored horizontally for "Left" so each hand matches the webcam perspective.
+  const FINGER_PATHS = [
+    {
+      // Thumb (index 0)
+      poseActive: "M 45 126 L 20 92 C 15 85 17 77 24 75 C 30 73 36 77 39 83 L 49 108 Z",
+      poseFolded: "M 44 124 L 44 108 C 44 102 51 99 57 102 L 70 109 C 75 112 76 119 72 124 C 68 128 60 128 54 126 Z",
+      pinchActive: "M 45 122 C 26 102 25 74 39 57 C 43 52 50 55 49 61 C 48 66 41 72 41 84 C 41 96 46 106 50 116 Z",
+      pinchInactive: "M 45 124 L 24 96 C 19 90 21 82 27 80 C 33 78 39 82 42 88 L 49 109 Z",
+    },
+    {
+      // Index (index 1)
+      poseActive: "M 47 78 L 47 26 C 47 18 60 18 60 26 L 60 78 Z",
+      poseFolded: "M 47 74 L 47 97 C 47 104 60 104 60 97 L 60 74 Z",
+      pinchActive: "M 48 77 L 49 66 L 43 61 C 39 59 40 51 45 48 C 54 42 62 52 60 77 Z",
+      pinchInactive: "M 47 78 L 47 26 C 47 18 60 18 60 26 L 60 78 Z",
+    },
+    {
+      // Middle (index 2)
+      poseActive: "M 63 77 L 63 18 C 63 10 76 10 76 18 L 76 77 Z",
+      poseFolded: "M 63 74 L 63 99 C 63 106 76 106 76 99 L 76 74 Z",
+      pinchActive: "M 64 76 C 62 58 56 48 46 53 C 41 55 42 46 47 43 C 61 36 77 50 76 76 Z",
+      pinchInactive: "M 63 77 L 63 18 C 63 10 76 10 76 18 L 76 77 Z",
+    },
+    {
+      // Ring (index 3)
+      poseActive: "M 79 78 L 79 25 C 79 17 92 17 92 25 L 92 78 Z",
+      poseFolded: "M 79 74 L 79 97 C 79 104 92 104 92 97 L 92 74 Z",
+      pinchActive: "M 80 77 C 77 60 68 50 56 51 C 51 51 51 43 57 41 C 74 37 92 50 92 77 Z",
+      pinchInactive: "M 79 78 L 79 25 C 79 17 92 17 92 25 L 92 78 Z",
+    },
+    {
+      // Pinky (index 4)
+      poseActive: "M 95 83 L 95 39 C 95 31 107 31 107 39 L 107 83 Z",
+      poseFolded: "M 95 79 L 95 99 C 95 106 107 106 107 99 L 107 79 Z",
+      pinchActive: "M 95 82 C 92 66 82 57 70 57 C 65 57 65 49 71 48 C 87 45 106 58 106 82 Z",
+      pinchInactive: "M 95 83 L 95 39 C 95 31 107 31 107 39 L 107 83 Z",
+    },
+  ];
+
+  const PALM_PATH =
+    "M 54 144 C 46 144 43 132 42 118 L 41 96 C 41 82 47 75 56 74 L 95 74 C 103 75 108 82 108 92 L 106 126 C 105 138 100 144 92 144 Z";
+
   /**
-   * Builds the DOM card for a single binding rule in #bindings-list.
-   * Edit this function to customize what fields or controls appear in each list row.
+   * Builds an interactive SVG hand for toggling the 5-finger mask.
+   * Pose gestures show active fingers extended vs folded; pinch gestures curl active fingers together.
+   */
+  function createHandSvg(rule, family) {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 140 160");
+    svg.setAttribute("class", "hand-svg");
+    svg.setAttribute("role", "group");
+    svg.setAttribute("aria-label", "Interactive hand finger selector");
+
+    const handGroup = document.createElementNS(SVG_NS, "g");
+    if (rule.hand === "Left") {
+      handGroup.setAttribute("transform", "translate(140 0) scale(-1 1)");
+    }
+
+    const palm = document.createElementNS(SVG_NS, "path");
+    palm.setAttribute("d", PALM_PATH);
+    palm.setAttribute("class", "hand-palm");
+    handGroup.appendChild(palm);
+
+    const isPinch = family === "pinch";
+
+    FINGER_PATHS.forEach((geom, fingerIdx) => {
+      const active = Boolean(rule.fingers[fingerIdx]);
+      const fingerMeta = state.catalog.fingers[fingerIdx];
+      const label = fingerMeta ? fingerMeta.label : `Finger ${fingerIdx + 1}`;
+
+      const fingerGroup = document.createElementNS(SVG_NS, "g");
+      const stateClass = active ? "is-active" : isPinch ? "is-open" : "is-folded";
+      fingerGroup.setAttribute("class", `svg-finger ${stateClass}`);
+      fingerGroup.setAttribute("role", "button");
+      fingerGroup.setAttribute("tabindex", "0");
+      fingerGroup.setAttribute("aria-label", label);
+      fingerGroup.setAttribute("aria-pressed", String(active));
+
+      const tooltip = document.createElementNS(SVG_NS, "title");
+      tooltip.textContent = label;
+      fingerGroup.appendChild(tooltip);
+
+      const path = document.createElementNS(SVG_NS, "path");
+      const d = isPinch
+        ? active
+          ? geom.pinchActive
+          : geom.pinchInactive
+        : active
+          ? geom.poseActive
+          : geom.poseFolded;
+      path.setAttribute("d", d);
+      path.setAttribute("class", "finger-shape");
+      fingerGroup.appendChild(path);
+
+      const toggleFinger = () => {
+        rule.fingers[fingerIdx] = rule.fingers[fingerIdx] ? 0 : 1;
+        render();
+      };
+
+      fingerGroup.addEventListener("click", toggleFinger);
+      fingerGroup.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          toggleFinger();
+        }
+      });
+
+      handGroup.appendChild(fingerGroup);
+    });
+
+    const activeCount = rule.fingers.reduce((acc, v) => acc + (v ? 1 : 0), 0);
+    if (isPinch && rule.fingers[0] && activeCount >= 2) {
+      const ring = document.createElementNS(SVG_NS, "circle");
+      ring.setAttribute("cx", "44");
+      ring.setAttribute("cy", "56");
+      ring.setAttribute("r", "8");
+      ring.setAttribute("class", "pinch-ring");
+
+      const dot = document.createElementNS(SVG_NS, "circle");
+      dot.setAttribute("cx", "44");
+      dot.setAttribute("cy", "56");
+      dot.setAttribute("r", "3");
+      dot.setAttribute("class", "pinch-dot");
+
+      handGroup.append(ring, dot);
+    }
+
+    svg.appendChild(handGroup);
+    return svg;
+  }
+
+  /**
+   * Builds the DOM card for a single binding rule inside a hand column.
+   * Layout: interactive SVG hand + mask on the left, Action/Gesture dropdowns and Remove on the right.
    */
   function createBindingCard(rule, idx, ruleErrs) {
     const actionMeta = actionByName(rule.action);
+    const gestureMeta = gestureByName(rule.gesture);
     const kind = actionMeta ? actionMeta.kind : "single";
+    const family = gestureMeta ? gestureMeta.family : "pose";
 
     const card = document.createElement("article");
     card.className = `binding-card is-draggable${ruleErrs.length > 0 ? " has-error" : ""}`;
     card.dataset.index = String(idx);
     card.addEventListener("pointerdown", (ev) => startCardDrag(ev, card, idx));
 
-    // Card header: drag handle, index, action kind badge (Axis / Single), and Remove button
-    const header = document.createElement("div");
-    header.className = "card-header";
+    const body = document.createElement("div");
+    body.className = "card-body";
 
-    const title = document.createElement("div");
-    title.className = "card-title";
-    const dragHandle = document.createElement("span");
-    dragHandle.className = "drag-handle";
-    dragHandle.title = "Drag to move to another hand";
-    dragHandle.setAttribute("aria-hidden", "true");
-    dragHandle.textContent = "\u22EE\u22EE";
-    const indexSpan = document.createElement("span");
-    indexSpan.textContent = `Binding #${idx + 1}`;
-    const badge = document.createElement("span");
-    badge.className = `kind-badge is-${kind}`;
-    badge.textContent = kind === "axis" ? "Axis" : "Single";
-    title.append(dragHandle, indexSpan, badge);
+    // Left pane: interactive SVG hand with [thumb, index, middle, ring, pinky] mask underneath
+    const handPane = document.createElement("div");
+    handPane.className = "card-hand-pane";
+    const handSvg = createHandSvg(rule, family);
+    const maskCode = document.createElement("code");
+    maskCode.className = "mask-code";
+    maskCode.textContent = `[${rule.fingers.join(", ")}]`;
+    handPane.append(handSvg, maskCode);
 
-    const deleteBtn = document.createElement("button");
-    deleteBtn.type = "button";
-    deleteBtn.className = "btn btn-danger-ghost";
-    deleteBtn.textContent = "Remove";
-    deleteBtn.addEventListener("click", () => {
-      state.draft.splice(idx, 1);
-      render();
-    });
+    // Right pane: stacked Action (with Axis/Single badge) & Gesture (with Invert button), plus Remove
+    const controlsPane = document.createElement("div");
+    controlsPane.className = "card-controls-pane";
 
-    header.append(title, deleteBtn);
-
-    // Card grid: Hand, Action, and Gesture dropdowns
-    const grid = document.createElement("div");
-    grid.className = "card-grid";
-
-    const handField = document.createElement("div");
-    handField.className = "field";
-    const handLabel = document.createElement("label");
-    handLabel.textContent = "Hand";
-    const handSelect = document.createElement("select");
-    for (const h of state.catalog.hands) {
-      const opt = document.createElement("option");
-      opt.value = h.id;
-      opt.textContent = h.label;
-      if (h.id === rule.hand) opt.selected = true;
-      handSelect.appendChild(opt);
-    }
-    handSelect.addEventListener("change", (ev) => {
-      rule.hand = ev.target.value;
-      render();
-    });
-    handField.append(handLabel, handSelect);
+    const fields = document.createElement("div");
+    fields.className = "card-fields";
 
     const actionField = document.createElement("div");
     actionField.className = "field";
+    const actionHeader = document.createElement("div");
+    actionHeader.className = "field-header";
     const actionLabel = document.createElement("label");
     actionLabel.textContent = "Action";
+    const badge = document.createElement("span");
+    badge.className = `kind-badge is-${kind}`;
+    badge.textContent = kind === "axis" ? "Axis" : "Single";
+    actionHeader.append(actionLabel, badge);
+
     const actionSelect = renderActionSelect(rule.action);
     actionSelect.addEventListener("change", (ev) => {
       rule.action = ev.target.value;
@@ -321,12 +434,40 @@
       }
       render();
     });
-    actionField.append(actionLabel, actionSelect);
+    actionField.append(actionHeader, actionSelect);
 
     const gestureField = document.createElement("div");
     gestureField.className = "field";
+    const gestureHeader = document.createElement("div");
+    gestureHeader.className = "field-header";
     const gestureLabel = document.createElement("label");
     gestureLabel.textContent = "Gesture";
+    gestureHeader.appendChild(gestureLabel);
+
+    if (kind === "axis") {
+      const invertBtn = document.createElement("button");
+      invertBtn.type = "button";
+      invertBtn.className = `invert-btn${rule.invert ? " is-active" : ""}`;
+      invertBtn.setAttribute("aria-pressed", String(Boolean(rule.invert)));
+      invertBtn.textContent = rule.invert ? "Inverted" : "Invert";
+
+      if (actionMeta) {
+        const posDir = (gestureMeta?.positive_event?.split("_").pop() || "+").toUpperCase();
+        const negDir = (gestureMeta?.negative_event?.split("_").pop() || "-").toUpperCase();
+        const posTarget = rule.invert ? actionMeta.negative_label : actionMeta.positive_label;
+        const negTarget = rule.invert ? actionMeta.positive_label : actionMeta.negative_label;
+        const dirTooltip = `${posDir} -> ${posTarget} | ${negDir} -> ${negTarget}`;
+        invertBtn.dataset.tooltip = dirTooltip;
+        invertBtn.setAttribute("aria-label", `Invert direction (${dirTooltip})`);
+      }
+
+      invertBtn.addEventListener("click", () => {
+        rule.invert = !rule.invert;
+        render();
+      });
+      gestureHeader.appendChild(invertBtn);
+    }
+
     const gestureSelect = renderGestureSelect(rule.gesture, kind);
     gestureSelect.addEventListener("change", (ev) => {
       rule.gesture = ev.target.value;
@@ -339,73 +480,26 @@
       }
       render();
     });
-    gestureField.append(gestureLabel, gestureSelect);
+    gestureField.append(gestureHeader, gestureSelect);
 
-    grid.append(handField, actionField, gestureField);
+    fields.append(actionField, gestureField);
 
-    // Card footer: 5-finger mask toggles and optional axis inversion control
-    const footer = document.createElement("div");
-    footer.className = "card-footer";
+    const bottomRow = document.createElement("div");
+    bottomRow.className = "card-bottom-row";
 
-    const fingersBlock = document.createElement("div");
-    fingersBlock.className = "fingers-block";
-    const fingersLabel = document.createElement("span");
-    fingersLabel.className = "fingers-label";
-    fingersLabel.textContent = "Fingers:";
-
-    const fingerStrip = document.createElement("div");
-    fingerStrip.className = "finger-strip";
-    state.catalog.fingers.forEach((fingerMeta, fingerIdx) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      const active = Boolean(rule.fingers[fingerIdx]);
-      btn.className = `finger-btn${active ? " is-on" : ""}`;
-      btn.setAttribute("aria-pressed", String(active));
-      btn.textContent = fingerMeta.label;
-      btn.addEventListener("click", () => {
-        rule.fingers[fingerIdx] = rule.fingers[fingerIdx] ? 0 : 1;
-        render();
-      });
-      fingerStrip.appendChild(btn);
+    const deleteBtn = document.createElement("button");
+    deleteBtn.type = "button";
+    deleteBtn.className = "btn btn-danger-ghost btn-remove";
+    deleteBtn.textContent = "Remove";
+    deleteBtn.addEventListener("click", () => {
+      state.draft.splice(idx, 1);
+      render();
     });
+    bottomRow.appendChild(deleteBtn);
 
-    const maskCode = document.createElement("code");
-    maskCode.className = "mask-code";
-    maskCode.textContent = `[${rule.fingers.join(", ")}]`;
-
-    fingersBlock.append(fingersLabel, fingerStrip, maskCode);
-    footer.appendChild(fingersBlock);
-
-    if (kind === "axis") {
-      const axisOptions = document.createElement("div");
-      axisOptions.className = "axis-options";
-
-      const invertLabel = document.createElement("label");
-      invertLabel.className = "invert-toggle";
-      const checkbox = document.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.checked = Boolean(rule.invert);
-      checkbox.addEventListener("change", (ev) => {
-        rule.invert = ev.target.checked;
-        render();
-      });
-      const invertText = document.createElement("span");
-      invertText.textContent = "Invert direction";
-      invertLabel.append(checkbox, invertText);
-
-      const dirPreview = document.createElement("span");
-      dirPreview.className = "direction-preview";
-      if (actionMeta) {
-        const posTarget = rule.invert ? actionMeta.negative_label : actionMeta.positive_label;
-        const negTarget = rule.invert ? actionMeta.positive_label : actionMeta.negative_label;
-        dirPreview.textContent = `+ -> ${posTarget} | - -> ${negTarget}`;
-      }
-
-      axisOptions.append(invertLabel, dirPreview);
-      footer.appendChild(axisOptions);
-    }
-
-    card.append(header, grid, footer);
+    controlsPane.append(fields, bottomRow);
+    body.append(handPane, controlsPane);
+    card.appendChild(body);
 
     if (ruleErrs.length > 0) {
       const errDiv = document.createElement("div");
@@ -425,7 +519,7 @@
     if (startEv.button !== 0) return;
 
     const targetEl = startEv.target instanceof Element ? startEv.target : startEv.target?.parentElement;
-    if (targetEl && targetEl.closest("select, button, input, label, option")) {
+    if (targetEl && targetEl.closest("select, button, input, label, option, .svg-finger")) {
       return;
     }
 
