@@ -531,6 +531,7 @@
     const card = document.createElement("article");
     card.className = `binding-card is-draggable${ruleErrs.length > 0 ? " has-error" : ""}`;
     card.dataset.index = String(idx);
+    card.dataset.hand = rule.hand;
     card.addEventListener("pointerdown", (ev) => startCardDrag(ev, card, idx));
 
     const body = document.createElement("div");

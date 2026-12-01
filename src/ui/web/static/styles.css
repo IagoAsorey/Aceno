@@ -1,21 +1,70 @@
 /* ==========================================================================
-   Theme Tokens (overridden dynamically by /theme.css when Omarchy is active)
+   Brand Theme Tokens: Studio Grafito (System Dark / Light Adaptive)
    ========================================================================== */
 
 :root {
-  --bg: #111318;
-  --surface: #191c24;
-  --surface-elevated: #212531;
-  --border: #2c3242;
-  --text: #eef1f7;
-  --muted: #98a2b3;
-  --accent: #4c8dff;
-  --ok: #34d399;
-  --warn: #fbbf24;
-  --danger: #f87171;
+  color-scheme: dark;
+  --bg: #0e1015;
+  --surface: #161922;
+  --surface-elevated: #1e2230;
+  --surface-subtle: rgba(255, 255, 255, 0.025);
+  --surface-subtle-border: rgba(255, 255, 255, 0.06);
+  --hover-tint: rgba(255, 255, 255, 0.05);
+  --pill-bg: rgba(255, 255, 255, 0.07);
+  --border: #2a3042;
+  --text: #f1f3f9;
+  --muted: #949db2;
+  --hand-left: #f0525e;
+  --hand-right: #4a8cff;
+  --hand-both: #8b5cf6;
+  --accent: #8b5cf6;
+  --accent-solid: #7c3aed;
+  --accent-fg: #ffffff;
+  --ok: #2dd4a0;
+  --warn: #f5b83d;
+  --danger: #ff3b30;
+  --card-tint-pct: 8%;
+  --column-tint-pct: 5%;
+  --card-border-tint-pct: 30%;
+  --stage-bg: #090b10;
+  --shadow-sm: 0 8px 20px rgba(0, 0, 0, 0.45);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 18px 40px rgba(0, 0, 0, 0.55);
   --radius: 12px;
   --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #f6f7fa;
+    --surface: #ffffff;
+    --surface-elevated: #eef1f6;
+    --surface-subtle: rgba(17, 20, 32, 0.025);
+    --surface-subtle-border: rgba(17, 20, 32, 0.08);
+    --hover-tint: rgba(17, 20, 32, 0.05);
+    --pill-bg: rgba(17, 20, 32, 0.06);
+    --border: #dce1ec;
+    --text: #111420;
+    --muted: #5b6478;
+    --hand-left: #dc2f3e;
+    --hand-right: #2563eb;
+    --hand-both: #7c3aed;
+    --accent: #7c3aed;
+    --accent-solid: #7c3aed;
+    --accent-fg: #ffffff;
+    --ok: #0d9468;
+    --warn: #c97a00;
+    --danger: #c81e1e;
+    --card-tint-pct: 5%;
+    --column-tint-pct: 3%;
+    --card-border-tint-pct: 28%;
+    --stage-bg: #111420;
+    --shadow-sm: 0 6px 18px rgba(17, 20, 32, 0.12);
+    --shadow-md: 0 10px 24px rgba(17, 20, 32, 0.14);
+    --shadow-lg: 0 18px 36px rgba(17, 20, 32, 0.18);
+  }
 }
 
 /* ==========================================================================
@@ -78,7 +127,7 @@ body {
   font-family: var(--font-mono);
   font-size: 0.82rem;
   color: var(--text);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--pill-bg);
   padding: 2px 6px;
   border-radius: 6px;
 }
@@ -101,14 +150,14 @@ body {
 
 .status-pill.is-clean {
   color: var(--ok);
-  background: rgba(52, 211, 153, 0.12);
-  border-color: rgba(52, 211, 153, 0.3);
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  border-color: color-mix(in srgb, var(--ok) 34%, transparent);
 }
 
 .status-pill.is-dirty {
   color: var(--warn);
-  background: rgba(251, 191, 36, 0.14);
-  border-color: rgba(251, 191, 36, 0.35);
+  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 38%, transparent);
 }
 
 /* ==========================================================================
@@ -132,9 +181,9 @@ body {
 }
 
 .btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #0b1020;
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+  color: var(--accent-fg);
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -157,7 +206,7 @@ body {
 
 .btn-ghost:hover:not(:disabled) {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--hover-tint);
 }
 
 .btn-danger-ghost {
@@ -170,8 +219,8 @@ body {
 
 .btn-danger-ghost:hover {
   color: var(--danger);
-  background: rgba(248, 113, 113, 0.12);
-  border-color: rgba(248, 113, 113, 0.25);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
 }
 
 /* ==========================================================================
@@ -191,6 +240,7 @@ body {
 }
 
 .tab-btn {
+  --tab-accent: var(--accent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -207,16 +257,44 @@ body {
   transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 
+.tab-btn[data-hand="Left"] {
+  --tab-accent: var(--hand-left);
+}
+
+.tab-btn[data-hand="Right"] {
+  --tab-accent: var(--hand-right);
+}
+
+.tab-btn[data-hand="Any"] {
+  --tab-accent: var(--hand-both);
+}
+
+.tab-btn[data-hand="Left"]::before,
+.tab-btn[data-hand="Right"]::before,
+.tab-btn[data-hand="Any"]::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tab-accent);
+  flex-shrink: 0;
+}
+
+.tab-btn:hover {
+  color: var(--text);
+  border-color: var(--tab-accent);
+}
+
 .tab-btn.is-active {
   color: var(--text);
-  border-color: var(--accent);
-  background: rgba(76, 141, 255, 0.14);
+  border-color: var(--tab-accent);
+  background: color-mix(in srgb, var(--tab-accent) 14%, transparent);
 }
 
 .tab-btn.is-drag-over {
   color: var(--text);
-  border-color: var(--accent);
-  background: rgba(76, 141, 255, 0.24);
+  border-color: var(--tab-accent);
+  background: color-mix(in srgb, var(--tab-accent) 24%, transparent);
   transform: scale(1.04);
 }
 
@@ -225,7 +303,7 @@ body {
   font-size: 0.75rem;
   padding: 1px 6px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--pill-bg);
 }
 
 /* ==========================================================================
@@ -303,11 +381,11 @@ body {
 }
 
 .preview-toggle-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--hover-tint);
 }
 
 .preview-accordion.is-open .preview-toggle-btn {
-  background: rgba(76, 141, 255, 0.08);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
 .preview-toggle-btn:disabled {
@@ -335,13 +413,13 @@ body {
   text-transform: uppercase;
   padding: 2px 8px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--pill-bg);
   color: var(--muted);
 }
 
 .preview-accordion.is-open .preview-toggle-state {
   color: var(--ok);
-  background: rgba(52, 211, 153, 0.14);
+  background: color-mix(in srgb, var(--ok) 16%, transparent);
 }
 
 .preview-chevron {
@@ -368,7 +446,7 @@ body {
 .preview-accordion.is-open .preview-dot,
 .preview-dot.is-live {
   background: var(--ok);
-  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.22);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 24%, transparent);
 }
 
 .preview-collapse {
@@ -400,7 +478,7 @@ body {
   position: relative;
   width: 100%;
   min-height: 240px;
-  background: #0b0d12;
+  background: var(--stage-bg);
   border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;
@@ -463,8 +541,8 @@ body {
 }
 
 .alert-danger {
-  background: rgba(248, 113, 113, 0.12);
-  border: 1px solid rgba(248, 113, 113, 0.4);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 42%, transparent);
   color: var(--danger);
 }
 
@@ -497,8 +575,13 @@ body {
 }
 
 .hand-column {
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid var(--border);
+  --column-accent: var(--accent);
+  background: color-mix(
+    in srgb,
+    var(--surface) calc(100% - var(--column-tint-pct)),
+    var(--column-accent) var(--column-tint-pct)
+  );
+  border: 1px solid color-mix(in srgb, var(--border) 78%, var(--column-accent) 22%);
   border-radius: var(--radius);
   padding: 14px;
   display: flex;
@@ -508,9 +591,21 @@ body {
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 
+.hand-column[data-hand-column="Left"] {
+  --column-accent: var(--hand-left);
+}
+
+.hand-column[data-hand-column="Right"] {
+  --column-accent: var(--hand-right);
+}
+
+.hand-column[data-hand-column="Any"] {
+  --column-accent: var(--hand-both);
+}
+
 .hand-column.is-drag-over {
-  border-color: var(--accent);
-  background: rgba(76, 141, 255, 0.08);
+  border-color: var(--column-accent);
+  background: color-mix(in srgb, var(--surface) 88%, var(--column-accent) 12%);
 }
 
 .column-header {
@@ -526,6 +621,18 @@ body {
   font-size: 0.95rem;
   font-weight: 700;
   letter-spacing: -0.01em;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.column-header h2::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--column-accent);
+  flex-shrink: 0;
 }
 
 .column-cards {
@@ -537,7 +644,7 @@ body {
 .column-empty {
   text-align: center;
   padding: 28px 16px;
-  background: rgba(255, 255, 255, 0.015);
+  background: var(--surface-subtle);
   border: 1px dashed var(--border);
   border-radius: 10px;
   color: var(--muted);
@@ -545,14 +652,35 @@ body {
 }
 
 .binding-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
+  --card-accent: var(--accent);
+  background: color-mix(
+    in srgb,
+    var(--surface) calc(100% - var(--card-tint-pct)),
+    var(--card-accent) var(--card-tint-pct)
+  );
+  border: 1px solid color-mix(
+    in srgb,
+    var(--border) calc(100% - var(--card-border-tint-pct)),
+    var(--card-accent) var(--card-border-tint-pct)
+  );
   border-radius: var(--radius);
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  transition: border-color 0.15s ease, opacity 0.15s ease;
+  transition: border-color 0.15s ease, background 0.15s ease, opacity 0.15s ease;
+}
+
+.binding-card[data-hand="Left"] {
+  --card-accent: var(--hand-left);
+}
+
+.binding-card[data-hand="Right"] {
+  --card-accent: var(--hand-right);
+}
+
+.binding-card[data-hand="Any"] {
+  --card-accent: var(--hand-both);
 }
 
 body.is-dragging-card {
@@ -581,13 +709,15 @@ body.is-dragging-card * {
   pointer-events: none;
   z-index: 1000;
   opacity: 0.94;
-  border-color: var(--accent);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+  border-color: var(--card-accent, var(--accent));
+  box-shadow: var(--shadow-lg);
   will-change: transform;
 }
 
 .binding-card.has-error {
-  border-color: rgba(248, 113, 113, 0.65);
+  border-color: var(--danger);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--danger) 55%, transparent);
+  background: color-mix(in srgb, var(--surface) 88%, var(--danger) 12%);
 }
 
 .card-body {
@@ -610,8 +740,8 @@ body.is-dragging-card * {
   justify-content: center;
   gap: 8px;
   padding: 6px 4px;
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: var(--surface-subtle);
+  border: 1px solid var(--surface-subtle-border);
   border-radius: 10px;
 }
 
@@ -643,29 +773,29 @@ body.is-dragging-card * {
 }
 
 .svg-finger.is-active .finger-shape {
-  fill: rgba(76, 141, 255, 0.34);
-  stroke: var(--accent);
+  fill: color-mix(in srgb, var(--card-accent, var(--accent)) 32%, transparent);
+  stroke: var(--card-accent, var(--accent));
 }
 
 .svg-finger.is-folded .finger-shape {
-  fill: rgba(152, 162, 179, 0.14);
+  fill: color-mix(in srgb, var(--muted) 16%, transparent);
   stroke: var(--border);
 }
 
 .svg-finger:hover .finger-shape,
 .svg-finger:focus-visible .finger-shape {
-  stroke: var(--accent);
+  stroke: var(--card-accent, var(--accent));
 }
 
 .pinch-ring {
-  fill: rgba(76, 141, 255, 0.22);
-  stroke: var(--accent);
+  fill: color-mix(in srgb, var(--card-accent, var(--accent)) 22%, transparent);
+  stroke: var(--card-accent, var(--accent));
   stroke-width: 1.8;
   pointer-events: none;
 }
 
 .pinch-dot {
-  fill: var(--accent);
+  fill: var(--card-accent, var(--accent));
   pointer-events: none;
 }
 
@@ -673,7 +803,7 @@ body.is-dragging-card * {
   font-family: var(--font-mono);
   font-size: 0.78rem;
   color: var(--muted);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--pill-bg);
   padding: 2px 8px;
   border-radius: 6px;
   white-space: nowrap;
@@ -696,12 +826,12 @@ body.is-dragging-card * {
 }
 
 .kind-badge.is-axis {
-  background: rgba(76, 141, 255, 0.16);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent);
 }
 
 .kind-badge.is-single {
-  background: rgba(52, 211, 153, 0.14);
+  background: color-mix(in srgb, var(--ok) 16%, transparent);
   color: var(--ok);
 }
 
@@ -749,13 +879,13 @@ body.is-dragging-card * {
 .invert-btn:hover,
 .invert-btn:focus-visible {
   color: var(--text);
-  border-color: var(--accent);
+  border-color: var(--card-accent, var(--accent));
   outline: none;
 }
 
 .invert-btn.is-active {
-  background: rgba(251, 191, 36, 0.16);
-  border-color: rgba(251, 191, 36, 0.45);
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
   color: var(--warn);
 }
 
@@ -773,7 +903,7 @@ body.is-dragging-card * {
   font-size: 0.74rem;
   font-weight: 600;
   white-space: nowrap;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-sm);
   opacity: 0;
   transform: translateY(4px);
   pointer-events: none;
@@ -800,7 +930,7 @@ body.is-dragging-card * {
 
 .field select:focus {
   outline: none;
-  border-color: var(--accent);
+  border-color: var(--card-accent, var(--accent));
 }
 
 /* ==========================================================================
@@ -814,8 +944,8 @@ body.is-dragging-card * {
   align-items: start;
   padding: 10px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: var(--surface-subtle);
+  border: 1px solid var(--surface-subtle-border);
 }
 
 .axis-tuning.has-step {
@@ -847,7 +977,7 @@ body.is-dragging-card * {
 
 .tuning-slider {
   width: 100%;
-  accent-color: var(--accent);
+  accent-color: var(--card-accent, var(--accent));
   cursor: pointer;
   margin: 4px 0 0;
 }
@@ -864,7 +994,7 @@ body.is-dragging-card * {
   flex-direction: column;
   gap: 4px;
   padding-left: 12px;
-  border-left: 1px solid rgba(255, 255, 255, 0.06);
+  border-left: 1px solid var(--surface-subtle-border);
   font-size: 0.76rem;
   font-weight: 600;
   color: var(--muted);
@@ -890,7 +1020,7 @@ body.is-dragging-card * {
 
 .step-input:focus {
   outline: none;
-  border-color: var(--accent);
+  border-color: var(--card-accent, var(--accent));
 }
 
 .step-unit {
@@ -944,6 +1074,10 @@ body.is-dragging-card * {
   border-style: dashed;
 }
 
+.column-add-btn:hover:not(:disabled) {
+  border-color: var(--column-accent, var(--accent));
+}
+
 /* ==========================================================================
    Toast & Utilities
    ========================================================================== */
@@ -959,17 +1093,17 @@ body.is-dragging-card * {
   padding: 12px 16px;
   font-size: 0.9rem;
   font-weight: 600;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-md);
   z-index: 20;
 }
 
 .toast.is-ok {
-  border-color: rgba(52, 211, 153, 0.55);
+  border-color: color-mix(in srgb, var(--ok) 55%, transparent);
   color: var(--ok);
 }
 
 .toast.is-error {
-  border-color: rgba(248, 113, 113, 0.55);
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
   color: var(--danger);
 }
 

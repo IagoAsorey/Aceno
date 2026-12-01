@@ -7,11 +7,9 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
-import re
 import select
 import socket
 import threading
-import tomllib
 from typing import Callable, Optional
 from urllib.parse import urlparse
 import webbrowser
@@ -27,43 +25,6 @@ from src.ui.web.catalog import (
 from src.ui.web.stream import VideoStreamHub
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
-OMARCHY_COLORS_PATH = Path.home() / ".config" / "omarchy" / "current" / "theme" / "colors.toml"
-_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$")
-
-# Maps Omarchy theme palette keys to CSS custom properties in styles.css.
-_OMARCHY_CSS_MAP: dict[str, str] = {
-    "background": "--bg",
-    "foreground": "--text",
-    "color0": "--surface",
-    "color8": "--muted",
-    "color4": "--accent",
-    "color2": "--ok",
-    "color3": "--warn",
-    "color1": "--danger",
-}
-
-
-def _read_omarchy_theme_css() -> str:
-    """Builds optional CSS custom properties from Omarchy's current theme colors."""
-    if not OMARCHY_COLORS_PATH.is_file():
-        return ""
-    try:
-        raw = tomllib.loads(OMARCHY_COLORS_PATH.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError):
-        return ""
-
-    palette = raw.get("colors", raw)
-    if not isinstance(palette, dict):
-        return ""
-
-    declarations: list[str] = []
-    for key, css_var in _OMARCHY_CSS_MAP.items():
-        val = palette.get(key)
-        if isinstance(val, str) and _HEX_COLOR_RE.match(val.strip()):
-            declarations.append(f"  {css_var}: {val.strip()};")
-    if not declarations:
-        return ""
-    return ":root {\n" + "\n".join(declarations) + "\n}\n"
 
 
 class _WebUIServer(ThreadingHTTPServer):
@@ -174,7 +135,7 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
             return
 
     def do_GET(self) -> None:
-        """Handles static assets, dynamic theme CSS, /api/state queries, and /api/video stream."""
+        """Handles static assets, /api/state queries, and the /api/video MJPEG stream."""
         route = urlparse(self.path).path
         if route == "/":
             self._serve_static("index.html", "text/html; charset=utf-8")
@@ -182,9 +143,6 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
             self._serve_static("styles.css", "text/css; charset=utf-8")
         elif route == "/app.js":
             self._serve_static("app.js", "application/javascript; charset=utf-8")
-        elif route == "/theme.css":
-            css = _read_omarchy_theme_css().encode("utf-8")
-            self._send_bytes(HTTPStatus.OK, "text/css; charset=utf-8", css)
         elif route == "/api/video":
             self._serve_mjpeg_stream()
         elif route == "/api/state":
