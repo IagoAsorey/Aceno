@@ -22,7 +22,6 @@
   };
 
   const els = {
-    appShell: document.getElementById("app-shell"),
     configPath: document.getElementById("config-path"),
     dirtyBadge: document.getElementById("dirty-badge"),
     dirtyActions: document.getElementById("dirty-actions"),
@@ -30,12 +29,11 @@
     saveBtn: document.getElementById("save-btn"),
     globalErrors: document.getElementById("global-errors"),
     handTabs: document.getElementById("hand-tabs"),
+    previewAccordion: document.getElementById("preview-accordion"),
     previewToggleBtn: document.getElementById("preview-toggle-btn"),
-    previewToggleLabel: document.getElementById("preview-toggle-label"),
-    workspaceLayout: document.getElementById("workspace-layout"),
+    previewToggleState: document.getElementById("preview-toggle-state"),
     bindingsList: document.getElementById("bindings-list"),
-    previewColumn: document.getElementById("preview-column"),
-    previewHideBtn: document.getElementById("preview-hide-btn"),
+    previewPanel: document.getElementById("preview-panel"),
     previewStatusDot: document.getElementById("preview-status-dot"),
     previewStream: document.getElementById("preview-stream"),
     previewPlaceholder: document.getElementById("preview-placeholder"),
@@ -43,6 +41,7 @@
   };
 
   let toastTimer = null;
+  let previewDisconnectTimer = null;
 
   function deepClone(obj) {
     return JSON.parse(JSON.stringify(obj));
@@ -223,14 +222,12 @@
 
   function updateHeaderState(globalErrors) {
     const dirty = isDirty();
-    const showActions = dirty || state.saving;
 
-    els.dirtyBadge.textContent = "Saved";
-    els.dirtyBadge.className = "topbar-status status-pill is-clean";
-    els.dirtyBadge.classList.toggle("hidden", showActions);
+    els.dirtyBadge.textContent = dirty ? "Unsaved" : "Saved";
+    els.dirtyBadge.className = dirty
+      ? "status-pill is-dirty"
+      : "status-pill is-clean";
 
-    // Show Discard and Save only when there are unsaved changes (or a save is in flight).
-    els.dirtyActions.classList.toggle("hidden", !showActions);
     els.discardBtn.disabled = !dirty || state.saving;
     els.saveBtn.disabled = !dirty || globalErrors.length > 0 || state.saving;
     els.saveBtn.textContent = state.saving ? "Saving..." : "Save";
@@ -1012,6 +1009,10 @@
   }
 
   function disconnectPreviewStream() {
+    if (previewDisconnectTimer) {
+      clearTimeout(previewDisconnectTimer);
+      previewDisconnectTimer = null;
+    }
     els.previewStream.src = "";
     els.previewStream.removeAttribute("src");
     els.previewStream.classList.add("hidden");
@@ -1020,18 +1021,20 @@
     state.previewConnected = false;
   }
 
-  function setPreviewOpen(open, { persist = true } = {}) {
+  function setPreviewOpen(open, { persist = true, immediate = false } = {}) {
     const shouldOpen = Boolean(state.previewAvailable && open);
     state.previewOpen = shouldOpen;
 
-    els.appShell.classList.toggle("is-preview-open", shouldOpen);
-    els.workspaceLayout.classList.toggle("is-preview-open", shouldOpen);
-    els.previewColumn.classList.toggle("hidden", !shouldOpen);
+    if (previewDisconnectTimer) {
+      clearTimeout(previewDisconnectTimer);
+      previewDisconnectTimer = null;
+    }
 
-    els.previewToggleBtn.setAttribute("aria-pressed", String(shouldOpen));
-    els.previewToggleBtn.classList.toggle("is-active", shouldOpen);
+    els.previewAccordion.classList.toggle("is-open", shouldOpen);
+    els.previewToggleBtn.setAttribute("aria-expanded", String(shouldOpen));
+    els.previewPanel.setAttribute("aria-hidden", String(!shouldOpen));
     if (state.previewAvailable) {
-      els.previewToggleLabel.textContent = shouldOpen ? "Preview: On" : "Preview: Off";
+      els.previewToggleState.textContent = shouldOpen ? "On" : "Off";
     }
 
     if (shouldOpen) {
@@ -1042,8 +1045,16 @@
       els.previewStream.classList.add("hidden");
       // Unique query parameter prevents browsers from reusing a cached/closed multipart stream.
       els.previewStream.src = `/api/video?t=${Date.now()}`;
-    } else {
+    } else if (immediate) {
       disconnectPreviewStream();
+    } else {
+      // Wait for the collapse transition to finish before closing the MJPEG socket.
+      previewDisconnectTimer = setTimeout(() => {
+        previewDisconnectTimer = null;
+        if (!state.previewOpen) {
+          disconnectPreviewStream();
+        }
+      }, 220);
     }
 
     if (persist && state.previewAvailable) {
@@ -1071,8 +1082,8 @@
       if (!state.previewAvailable) {
         els.previewToggleBtn.disabled = true;
         els.previewToggleBtn.title = "Start with --web-ui to enable live camera preview";
-        els.previewToggleLabel.textContent = "Preview unavailable";
-        setPreviewOpen(false, { persist: false });
+        els.previewToggleState.textContent = "Unavailable";
+        setPreviewOpen(false, { persist: false, immediate: true });
       } else {
         els.previewToggleBtn.disabled = false;
         els.previewToggleBtn.title = "Toggle live camera preview";
@@ -1083,7 +1094,7 @@
           storedPref = null;
         }
         const initialOpen = data.preview_default_on ? storedPref !== "false" : false;
-        setPreviewOpen(initialOpen, { persist: false });
+        setPreviewOpen(initialOpen, { persist: false, immediate: true });
       }
 
       render();
@@ -1099,10 +1110,6 @@
   els.previewToggleBtn.addEventListener("click", () => {
     if (!state.previewAvailable) return;
     setPreviewOpen(!state.previewOpen);
-  });
-
-  els.previewHideBtn.addEventListener("click", () => {
-    setPreviewOpen(false);
   });
 
   els.previewStream.addEventListener("load", () => {
