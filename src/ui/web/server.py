@@ -8,6 +8,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import re
+import select
+import socket
 import threading
 import tomllib
 from typing import Callable, Optional
@@ -22,6 +24,7 @@ from src.ui.web.catalog import (
     serialize_bindings,
     validate_and_parse_bindings_payload,
 )
+from src.ui.web.stream import VideoStreamHub
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 OMARCHY_COLORS_PATH = Path.home() / ".config" / "omarchy" / "current" / "theme" / "colors.toml"
@@ -63,18 +66,29 @@ def _read_omarchy_theme_css() -> str:
     return ":root {\n" + "\n".join(declarations) + "\n}\n"
 
 
+class _WebUIServer(ThreadingHTTPServer):
+    """Multi-threaded HTTP server configured with daemon worker threads for long-lived streams."""
+
+    allow_reuse_address = True
+    daemon_threads = True
+
+
 class _ConfigUIHandler(BaseHTTPRequestHandler):
-    """Serves the local configuration UI and JSON bindings endpoints."""
+    """Serves the local configuration UI, JSON bindings endpoints, and optional MJPEG stream."""
 
     def __init__(
         self,
         *args,
         config_path: Path,
         on_save: Optional[Callable[[dict[str, list[BindingRule]]], None]] = None,
+        video_hub: Optional[VideoStreamHub] = None,
+        preview_default_on: bool = True,
         **kwargs,
     ) -> None:
         self.config_path = config_path
         self.on_save = on_save
+        self.video_hub = video_hub
+        self.preview_default_on = preview_default_on
         super().__init__(*args, **kwargs)
 
     def log_message(self, format: str, *args) -> None:
@@ -103,8 +117,64 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
             return
         self._send_bytes(HTTPStatus.OK, content_type, target.read_bytes())
 
+    def _is_client_disconnected(self) -> bool:
+        """Non-blocking check for TCP EOF/reset on the active client socket."""
+        sock = getattr(self, "connection", None)
+        if sock is None:
+            return True
+        try:
+            readable, _, errored = select.select([sock], [], [sock], 0)
+            if errored:
+                return True
+            if readable:
+                peek = sock.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT)
+                return peek == b""
+        except BlockingIOError:
+            return False
+        except OSError:
+            return True
+        return False
+
+    def _serve_mjpeg_stream(self) -> None:
+        """Streams multipart JPEG frames over HTTP while the client stays connected."""
+        if self.video_hub is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                {
+                    "ok": False,
+                    "error": "Camera preview is only available when running with --web-ui.",
+                },
+            )
+            return
+
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+        self.send_header(
+            "Cache-Control", "no-store, no-cache, must-revalidate, max-age=0"
+        )
+        self.send_header("Pragma", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+
+        try:
+            for jpeg_bytes in self.video_hub.iter_frames(
+                stop_check=self._is_client_disconnected
+            ):
+                header = (
+                    "--frame\r\n"
+                    "Content-Type: image/jpeg\r\n"
+                    f"Content-Length: {len(jpeg_bytes)}\r\n\r\n"
+                ).encode("ascii")
+                self.wfile.write(header)
+                self.wfile.write(jpeg_bytes)
+                self.wfile.write(b"\r\n")
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            return
+
     def do_GET(self) -> None:
-        """Handles static assets, dynamic theme CSS, and initial /api/state queries."""
+        """Handles static assets, dynamic theme CSS, /api/state queries, and /api/video stream."""
         route = urlparse(self.path).path
         if route == "/":
             self._serve_static("index.html", "text/html; charset=utf-8")
@@ -115,6 +185,8 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
         elif route == "/theme.css":
             css = _read_omarchy_theme_css().encode("utf-8")
             self._send_bytes(HTTPStatus.OK, "text/css; charset=utf-8", css)
+        elif route == "/api/video":
+            self._serve_mjpeg_stream()
         elif route == "/api/state":
             try:
                 app_config = load_config(self.config_path)
@@ -133,6 +205,10 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
                     "config_path": str(self.config_path),
                     "bindings": bindings,
                     "catalog": catalog,
+                    "preview_available": self.video_hub is not None,
+                    "preview_default_on": bool(
+                        self.video_hub is not None and self.preview_default_on
+                    ),
                 },
             )
         else:
@@ -217,11 +293,18 @@ def create_web_server(
     host: str = "127.0.0.1",
     port: int = 8765,
     on_save: Optional[Callable[[dict[str, list[BindingRule]]], None]] = None,
+    video_hub: Optional[VideoStreamHub] = None,
+    preview_default_on: bool = True,
 ) -> ThreadingHTTPServer:
     """Creates a ThreadingHTTPServer bound to localhost for the Web Config UI."""
-    handler = partial(_ConfigUIHandler, config_path=config_path, on_save=on_save)
-    ThreadingHTTPServer.allow_reuse_address = True
-    return ThreadingHTTPServer((host, port), handler)
+    handler = partial(
+        _ConfigUIHandler,
+        config_path=config_path,
+        on_save=on_save,
+        video_hub=video_hub,
+        preview_default_on=preview_default_on,
+    )
+    return _WebUIServer((host, port), handler)
 
 
 def start_config_ui_background(
@@ -230,10 +313,17 @@ def start_config_ui_background(
     port: int = 8765,
     open_browser: bool = False,
     on_save: Optional[Callable[[dict[str, list[BindingRule]]], None]] = None,
+    video_hub: Optional[VideoStreamHub] = None,
+    preview_default_on: bool = True,
 ) -> tuple[ThreadingHTTPServer, threading.Thread]:
     """Starts the Web Config UI server in a daemon thread and returns (server, thread)."""
     server = create_web_server(
-        config_path=config_path, host=host, port=port, on_save=on_save
+        config_path=config_path,
+        host=host,
+        port=port,
+        on_save=on_save,
+        video_hub=video_hub,
+        preview_default_on=preview_default_on,
     )
     actual_port = server.server_address[1]
     url = f"http://{host}:{actual_port}"

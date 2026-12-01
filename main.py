@@ -107,31 +107,45 @@ def main() -> None:
     if hasattr(signal, "SIGCHLD"):
         signal.signal(signal.SIGCHLD, signal.SIG_IGN)
 
-    mode_str = (
-        "with preview window (press ESC or 'q' to exit)"
-        if app_config.ui.show_preview
-        else "in headless background mode"
-    )
+    if args.web_ui:
+        mode_str = "with Web UI (embedded camera preview)"
+    elif app_config.ui.show_preview:
+        mode_str = "with preview window (press ESC or 'q' to exit)"
+    else:
+        mode_str = "in headless background mode"
     print(f"Gesture System Control started {mode_str}.")
 
     web_server = None
+    video_hub = None
     try:
-        engine = build_engine(app_config, config_path=args.config)
         if args.web_ui:
             from src.ui.web.server import start_config_ui_background
+            from src.ui.web.stream import VideoStreamHub, WebStreamVisualizer
 
+            video_hub = VideoStreamHub()
+            web_visualizer = WebStreamVisualizer(video_hub)
+            engine = build_engine(
+                app_config, config_path=args.config, visualizer=web_visualizer
+            )
             # Reload active engine bindings immediately whenever Save is clicked in the Web UI.
             web_server, _ = start_config_ui_background(
                 config_path=args.config,
                 port=args.port,
                 open_browser=not args.no_browser,
                 on_save=engine.reload_bindings,
+                video_hub=video_hub,
+                preview_default_on=app_config.ui.show_preview,
             )
+        else:
+            engine = build_engine(app_config, config_path=args.config)
         engine.run(stop_check=lambda: should_stop)
     except RuntimeError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)
     finally:
+        if video_hub is not None:
+            # Close the stream hub before shutting down the HTTP server so active MJPEG connections exit immediately.
+            video_hub.close()
         if web_server is not None:
             web_server.shutdown()
             web_server.server_close()

@@ -8,7 +8,12 @@
     draft: [],
     handFilter: "All",
     saving: false,
+    previewAvailable: false,
+    previewOpen: false,
+    previewConnected: false,
   };
+
+  const PREVIEW_STORAGE_KEY = "gsc.previewOpen";
 
   const HAND_COLUMNS = {
     Left: "Left Hand",
@@ -17,6 +22,7 @@
   };
 
   const els = {
+    appShell: document.getElementById("app-shell"),
     configPath: document.getElementById("config-path"),
     dirtyBadge: document.getElementById("dirty-badge"),
     dirtyActions: document.getElementById("dirty-actions"),
@@ -24,7 +30,15 @@
     saveBtn: document.getElementById("save-btn"),
     globalErrors: document.getElementById("global-errors"),
     handTabs: document.getElementById("hand-tabs"),
+    previewToggleBtn: document.getElementById("preview-toggle-btn"),
+    previewToggleLabel: document.getElementById("preview-toggle-label"),
+    workspaceLayout: document.getElementById("workspace-layout"),
     bindingsList: document.getElementById("bindings-list"),
+    previewColumn: document.getElementById("preview-column"),
+    previewHideBtn: document.getElementById("preview-hide-btn"),
+    previewStatusDot: document.getElementById("preview-status-dot"),
+    previewStream: document.getElementById("preview-stream"),
+    previewPlaceholder: document.getElementById("preview-placeholder"),
     toast: document.getElementById("toast"),
   };
 
@@ -997,6 +1011,50 @@
     render();
   }
 
+  function disconnectPreviewStream() {
+    els.previewStream.src = "";
+    els.previewStream.removeAttribute("src");
+    els.previewStream.classList.add("hidden");
+    els.previewPlaceholder.classList.remove("hidden");
+    els.previewStatusDot.classList.remove("is-live");
+    state.previewConnected = false;
+  }
+
+  function setPreviewOpen(open, { persist = true } = {}) {
+    const shouldOpen = Boolean(state.previewAvailable && open);
+    state.previewOpen = shouldOpen;
+
+    els.appShell.classList.toggle("is-preview-open", shouldOpen);
+    els.workspaceLayout.classList.toggle("is-preview-open", shouldOpen);
+    els.previewColumn.classList.toggle("hidden", !shouldOpen);
+
+    els.previewToggleBtn.setAttribute("aria-pressed", String(shouldOpen));
+    els.previewToggleBtn.classList.toggle("is-active", shouldOpen);
+    if (state.previewAvailable) {
+      els.previewToggleLabel.textContent = shouldOpen ? "Preview: On" : "Preview: Off";
+    }
+
+    if (shouldOpen) {
+      state.previewConnected = false;
+      els.previewStatusDot.classList.remove("is-live");
+      els.previewPlaceholder.textContent = "Connecting to camera...";
+      els.previewPlaceholder.classList.remove("hidden");
+      els.previewStream.classList.add("hidden");
+      // Unique query parameter prevents browsers from reusing a cached/closed multipart stream.
+      els.previewStream.src = `/api/video?t=${Date.now()}`;
+    } else {
+      disconnectPreviewStream();
+    }
+
+    if (persist && state.previewAvailable) {
+      try {
+        localStorage.setItem(PREVIEW_STORAGE_KEY, String(shouldOpen));
+      } catch (_) {
+        // Ignore storage restrictions (e.g. private browsing modes).
+      }
+    }
+  }
+
   async function init() {
     try {
       const response = await fetch("/api/state");
@@ -1007,7 +1065,27 @@
       state.catalog = data.catalog;
       state.draft = deepClone(data.bindings);
       state.savedJson = JSON.stringify(data.bindings);
+      state.previewAvailable = Boolean(data.preview_available);
       els.configPath.textContent = data.config_path;
+
+      if (!state.previewAvailable) {
+        els.previewToggleBtn.disabled = true;
+        els.previewToggleBtn.title = "Start with --web-ui to enable live camera preview";
+        els.previewToggleLabel.textContent = "Preview unavailable";
+        setPreviewOpen(false, { persist: false });
+      } else {
+        els.previewToggleBtn.disabled = false;
+        els.previewToggleBtn.title = "Toggle live camera preview";
+        let storedPref = null;
+        try {
+          storedPref = localStorage.getItem(PREVIEW_STORAGE_KEY);
+        } catch (_) {
+          storedPref = null;
+        }
+        const initialOpen = data.preview_default_on ? storedPref !== "false" : false;
+        setPreviewOpen(initialOpen, { persist: false });
+      }
+
       render();
     } catch (err) {
       els.globalErrors.classList.remove("hidden");
@@ -1018,6 +1096,36 @@
   els.discardBtn.addEventListener("click", discardChanges);
   els.saveBtn.addEventListener("click", saveChanges);
 
+  els.previewToggleBtn.addEventListener("click", () => {
+    if (!state.previewAvailable) return;
+    setPreviewOpen(!state.previewOpen);
+  });
+
+  els.previewHideBtn.addEventListener("click", () => {
+    setPreviewOpen(false);
+  });
+
+  els.previewStream.addEventListener("load", () => {
+    if (!state.previewOpen) return;
+    state.previewConnected = true;
+    els.previewStream.classList.remove("hidden");
+    els.previewPlaceholder.classList.add("hidden");
+    els.previewStatusDot.classList.add("is-live");
+  });
+
+  els.previewStream.addEventListener("error", () => {
+    // Ignore errors fired when we intentionally clear src to close the MJPEG socket.
+    if (!state.previewOpen || !els.previewStream.getAttribute("src")) {
+      return;
+    }
+    state.previewConnected = false;
+    els.previewStream.classList.add("hidden");
+    els.previewPlaceholder.textContent =
+      "Camera stream disconnected. Toggle preview off and on to reconnect.";
+    els.previewPlaceholder.classList.remove("hidden");
+    els.previewStatusDot.classList.remove("is-live");
+  });
+
   els.handTabs.addEventListener("click", (ev) => {
     const btn = ev.target.closest("[data-hand]");
     if (!btn) return;
@@ -1026,6 +1134,10 @@
       el.classList.toggle("is-active", el === btn);
     });
     render();
+  });
+
+  window.addEventListener("pagehide", () => {
+    disconnectPreviewStream();
   });
 
   window.addEventListener("beforeunload", (ev) => {

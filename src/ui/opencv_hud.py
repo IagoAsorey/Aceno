@@ -29,6 +29,61 @@ HAND_CONNECTIONS: tuple[tuple[int, int], ...] = (
 )
 
 
+def render_annotated_frame(
+    snapshot: FrameSnapshot, now: Optional[float] = None
+) -> np.ndarray:
+    """Draws hand skeletons, mirror flip, and HUD text overlays onto a BGR frame copy."""
+    current_time = time.monotonic() if now is None else now
+    frame = snapshot.frame_bgr.copy()
+    frame_h, frame_w, _ = frame.shape
+
+    # 1. Draw skeletal landmarks on the unflipped frame so coordinates match 1:1
+    for hand in snapshot.hands:
+        OpenCVVisualizer._draw_hand_skeleton(frame, hand)
+
+    # 2. Flip the frame horizontally for a natural mirror preview
+    frame = cv2.flip(frame, 1)
+
+    # 3. Draw text overlays after flipping so text is readable (not mirrored)
+    for hand in snapshot.hands:
+        if not hand.landmarks:
+            continue
+        wrist_px_x = int((1.0 - hand.landmarks[0].x) * frame_w)
+        wrist_px_y = int(hand.landmarks[0].y * frame_h)
+        is_active = hand.label in snapshot.active_hands
+        status_color = (0, 255, 0) if is_active else (200, 200, 200)
+
+        base_x = max(10, wrist_px_x - 60)
+        base_y = min(frame_h - 35, wrist_px_y + 25)
+        cv2.putText(
+            frame,
+            hand.label,
+            (base_x, base_y),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.55,
+            status_color,
+            2,
+        )
+
+        feedback = snapshot.feedback.get(hand.label)
+        if (
+            feedback is not None
+            and feedback.text
+            and (current_time - feedback.timestamp) <= snapshot.hud_feedback_duration_sec
+        ):
+            cv2.putText(
+                frame,
+                feedback.text,
+                (base_x, min(frame_h - 10, base_y + 22)),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.55,
+                feedback.color,
+                2,
+            )
+
+    return frame
+
+
 class OpenCVVisualizer(BaseVisualizer):
     """Renders hand landmarks, skeletal connections, and HUD status overlays via OpenCV."""
 
@@ -61,53 +116,7 @@ class OpenCVVisualizer(BaseVisualizer):
 
     def render(self, snapshot: FrameSnapshot) -> bool:
         """Draws hand skeletons and HUD indicators onto the frame and updates the window."""
-        now = time.monotonic()
-        frame = snapshot.frame_bgr.copy()
-        frame_h, frame_w, _ = frame.shape
-
-        # 1. Draw skeletal landmarks on the unflipped frame so coordinates match 1:1
-        for hand in snapshot.hands:
-            self._draw_hand_skeleton(frame, hand)
-
-        # 2. Flip the frame horizontally for a natural mirror preview
-        frame = cv2.flip(frame, 1)
-
-        # 3. Draw text overlays after flipping so text is readable (not mirrored)
-        for hand in snapshot.hands:
-            if not hand.landmarks:
-                continue
-            wrist_px_x = int((1.0 - hand.landmarks[0].x) * frame_w)
-            wrist_px_y = int(hand.landmarks[0].y * frame_h)
-            is_active = hand.label in snapshot.active_hands
-            status_color = (0, 255, 0) if is_active else (200, 200, 200)
-
-            base_x = max(10, wrist_px_x - 60)
-            base_y = min(frame_h - 35, wrist_px_y + 25)
-            cv2.putText(
-                frame,
-                hand.label,
-                (base_x, base_y),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.55,
-                status_color,
-                2,
-            )
-
-            feedback = snapshot.feedback.get(hand.label)
-            if (
-                feedback is not None
-                and feedback.text
-                and (now - feedback.timestamp) <= snapshot.hud_feedback_duration_sec
-            ):
-                cv2.putText(
-                    frame,
-                    feedback.text,
-                    (base_x, min(frame_h - 10, base_y + 22)),
-                    cv2.FONT_HERSHEY_SIMPLEX,
-                    0.55,
-                    feedback.color,
-                    2,
-                )
+        frame = render_annotated_frame(snapshot)
 
         cv2.imshow(self.window_name, frame)
         key = cv2.waitKey(1) & 0xFF

@@ -310,12 +310,16 @@ class GestureEngine:
                 self.visualizer.close()
 
 
+_UNSET = object()
+
+
 def build_engine(
-    app_config: AppConfig, config_path: Optional[Path] = None
+    app_config: AppConfig,
+    config_path: Optional[Path] = None,
+    visualizer: Optional[BaseVisualizer] | object = _UNSET,
 ) -> GestureEngine:
     """Wires all default module implementations from an AppConfig."""
     from src.camera.opencv import OpenCVCamera
-    from src.ui.opencv_hud import OpenCVVisualizer
 
     if app_config.detector.backend != "mediapipe":
         raise ValueError(f"Unknown detector backend: '{app_config.detector.backend}'")
@@ -339,7 +343,18 @@ def build_engine(
     )
     router = GestureRouter(app_config.bindings)
     actions = create_actions(app_config.actions)
-    visualizer = OpenCVVisualizer(app_config.ui) if app_config.ui.show_preview else None
+
+    if visualizer is _UNSET:
+        if app_config.ui.show_preview:
+            from src.ui.opencv_hud import OpenCVVisualizer
+
+            resolved_visualizer: Optional[BaseVisualizer] = OpenCVVisualizer(
+                app_config.ui
+            )
+        else:
+            resolved_visualizer = None
+    else:
+        resolved_visualizer = visualizer  # type: ignore[assignment]
 
     return GestureEngine(
         camera=camera,
@@ -349,7 +364,7 @@ def build_engine(
         gestures=gestures,
         router=router,
         actions=actions,
-        visualizer=visualizer,
+        visualizer=resolved_visualizer,
         hud_feedback_duration_sec=app_config.ui.hud_feedback_duration_sec,
         hand_missing_grace_frames=app_config.gestures.dropout_grace_frames,
         idle_fps=app_config.camera.idle_fps,

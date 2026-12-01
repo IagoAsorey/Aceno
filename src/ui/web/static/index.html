@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/theme.css" />
 </head>
 <body>
-  <div class="app-shell">
+  <div id="app-shell" class="app-shell">
     <!-- Top bar: title/config path on the left, status badge top-right, contextual actions underneath -->
     <header class="topbar">
       <div class="brand">
@@ -30,8 +30,8 @@
     <!-- Validation error summary (hidden when draft is valid) -->
     <div id="global-errors" class="alert alert-danger hidden" role="alert"></div>
 
-    <!-- Hand filter tabs -->
-    <section class="toolbar" aria-label="Hand filters">
+    <!-- Hand filter tabs & camera preview toggle -->
+    <section class="toolbar" aria-label="Hand filters and camera preview">
       <div class="hand-tabs" id="hand-tabs">
         <button type="button" class="tab-btn is-active" data-hand="All">
           All <span class="tab-count" data-count-for="All">0</span>
@@ -46,10 +46,52 @@
           Both <span class="tab-count" data-count-for="Any">0</span>
         </button>
       </div>
+
+      <button
+        id="preview-toggle-btn"
+        type="button"
+        class="preview-toggle-btn"
+        aria-pressed="false"
+        disabled
+      >
+        <span class="preview-dot" aria-hidden="true"></span>
+        <span id="preview-toggle-label">Preview: Off</span>
+      </button>
     </section>
 
-    <!-- Dynamic hand columns and binding cards rendered by app.js -->
-    <main id="bindings-list" class="bindings-board" aria-live="polite"></main>
+    <!-- Workspace grid: bindings board on the left, optional sticky live camera preview on the right -->
+    <div id="workspace-layout" class="workspace-layout">
+      <main id="bindings-list" class="bindings-board" aria-live="polite"></main>
+
+      <aside id="preview-column" class="preview-column hidden" aria-label="Live camera preview">
+        <section class="preview-card">
+          <div class="preview-header">
+            <div class="preview-title">
+              <span id="preview-status-dot" class="preview-dot" aria-hidden="true"></span>
+              <h2>Camera Preview</h2>
+            </div>
+            <button id="preview-hide-btn" class="btn btn-ghost preview-hide-btn" type="button">
+              Hide
+            </button>
+          </div>
+
+          <div class="preview-stage">
+            <img
+              id="preview-stream"
+              class="preview-img hidden"
+              alt="Live hand gesture camera preview"
+            />
+            <div id="preview-placeholder" class="preview-placeholder">
+              Connecting to camera...
+            </div>
+          </div>
+
+          <p class="preview-hint">
+            Mirror view with live hand skeleton and HUD. Turning preview off saves CPU while gestures keep running.
+          </p>
+        </section>
+      </aside>
+    </div>
   </div>
 
   <!-- Transient save/discard feedback toast -->
