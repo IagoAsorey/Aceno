@@ -36,22 +36,20 @@
         <button type="button" class="tab-btn is-active" data-hand="All">
           All <span class="tab-count" data-count-for="All">0</span>
         </button>
+        <button type="button" class="tab-btn" data-hand="Left">
+          Left <span class="tab-count" data-count-for="Left">0</span>
+        </button>
         <button type="button" class="tab-btn" data-hand="Right">
           Right <span class="tab-count" data-count-for="Right">0</span>
         </button>
-        <button type="button" class="tab-btn" data-hand="Left">
-          Left <span class="tab-count" data-count-for="Left">0</span>
+        <button type="button" class="tab-btn" data-hand="Any">
+          Both <span class="tab-count" data-count-for="Any">0</span>
         </button>
       </div>
     </section>
 
-    <!-- Dynamic binding cards rendered by app.js (createBindingCard) -->
-    <main id="bindings-list" class="bindings-list" aria-live="polite"></main>
-
-    <!-- List footer actions -->
-    <div class="list-actions">
-      <button id="add-btn" class="btn btn-secondary" type="button">+ Add binding</button>
-    </div>
+    <!-- Dynamic hand columns and binding cards rendered by app.js -->
+    <main id="bindings-list" class="bindings-board" aria-live="polite"></main>
   </div>
 
   <!-- Transient save/discard feedback toast -->

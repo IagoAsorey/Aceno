@@ -10,11 +10,16 @@
     saving: false,
   };
 
+  const HAND_COLUMNS = {
+    Left: "Left Hand",
+    Right: "Right Hand",
+    Any: "Both Hands",
+  };
+
   const els = {
     configPath: document.getElementById("config-path"),
     dirtyBadge: document.getElementById("dirty-badge"),
     dirtyActions: document.getElementById("dirty-actions"),
-    addBtn: document.getElementById("add-btn"),
     discardBtn: document.getElementById("discard-btn"),
     saveBtn: document.getElementById("save-btn"),
     globalErrors: document.getElementById("global-errors"),
@@ -239,20 +244,27 @@
     const kind = actionMeta ? actionMeta.kind : "single";
 
     const card = document.createElement("article");
-    card.className = `binding-card${ruleErrs.length > 0 ? " has-error" : ""}`;
+    card.className = `binding-card is-draggable${ruleErrs.length > 0 ? " has-error" : ""}`;
+    card.dataset.index = String(idx);
+    card.addEventListener("pointerdown", (ev) => startCardDrag(ev, card, idx));
 
-    // Card header: index, action kind badge (Axis / Single), and Remove button
+    // Card header: drag handle, index, action kind badge (Axis / Single), and Remove button
     const header = document.createElement("div");
     header.className = "card-header";
 
     const title = document.createElement("div");
     title.className = "card-title";
+    const dragHandle = document.createElement("span");
+    dragHandle.className = "drag-handle";
+    dragHandle.title = "Drag to move to another hand";
+    dragHandle.setAttribute("aria-hidden", "true");
+    dragHandle.textContent = "\u22EE\u22EE";
     const indexSpan = document.createElement("span");
     indexSpan.textContent = `Binding #${idx + 1}`;
     const badge = document.createElement("span");
     badge.className = `kind-badge is-${kind}`;
     badge.textContent = kind === "axis" ? "Axis" : "Single";
-    title.append(indexSpan, badge);
+    title.append(dragHandle, indexSpan, badge);
 
     const deleteBtn = document.createElement("button");
     deleteBtn.type = "button";
@@ -405,35 +417,266 @@
     return card;
   }
 
+  /**
+   * Starts pointer-based card dragging without blocking mouse-wheel scrolling.
+   * Uses a floating ghost clone, scroll hit-testing, and viewport-edge auto-scroll.
+   */
+  function startCardDrag(startEv, card, idx) {
+    if (startEv.button !== 0) return;
+
+    const targetEl = startEv.target instanceof Element ? startEv.target : startEv.target?.parentElement;
+    if (targetEl && targetEl.closest("select, button, input, label, option")) {
+      return;
+    }
+
+    const DRAG_THRESHOLD_PX = 6;
+    const EDGE_SCROLL_PX = 72;
+    const MAX_SCROLL_PX = 14;
+
+    const startX = startEv.clientX;
+    const startY = startEv.clientY;
+    const rect = card.getBoundingClientRect();
+    const offsetX = startX - rect.left;
+    const offsetY = startY - rect.top;
+
+    let lastX = startX;
+    let lastY = startY;
+    let active = false;
+    let ghost = null;
+    let hoveredColumn = null;
+    let rafId = null;
+
+    function findColumnAtPoint(clientX, clientY) {
+      return (
+        document
+          .elementsFromPoint(clientX, clientY)
+          .find((el) => el.classList && el.classList.contains("hand-column")) || null
+      );
+    }
+
+    function updateHoveredColumn(clientX, clientY) {
+      const nextCol = findColumnAtPoint(clientX, clientY);
+      if (nextCol !== hoveredColumn) {
+        if (hoveredColumn) {
+          hoveredColumn.classList.remove("is-drag-over");
+        }
+        hoveredColumn = nextCol;
+        if (hoveredColumn) {
+          hoveredColumn.classList.add("is-drag-over");
+        }
+      }
+    }
+
+    function updateGhostPosition(clientX, clientY) {
+      if (!ghost) return;
+      const x = Math.round(clientX - offsetX);
+      const y = Math.round(clientY - offsetY);
+      ghost.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    }
+
+    function autoScrollStep() {
+      if (!active) return;
+
+      let deltaY = 0;
+      if (lastY < EDGE_SCROLL_PX) {
+        deltaY = -Math.ceil(((EDGE_SCROLL_PX - lastY) / EDGE_SCROLL_PX) * MAX_SCROLL_PX);
+      } else if (window.innerHeight - lastY < EDGE_SCROLL_PX) {
+        const dist = window.innerHeight - lastY;
+        deltaY = Math.ceil(((EDGE_SCROLL_PX - Math.max(0, dist)) / EDGE_SCROLL_PX) * MAX_SCROLL_PX);
+      }
+
+      if (deltaY !== 0) {
+        window.scrollBy(0, deltaY);
+        updateHoveredColumn(lastX, lastY);
+      }
+      rafId = requestAnimationFrame(autoScrollStep);
+    }
+
+    function activateDrag() {
+      active = true;
+      window.getSelection()?.removeAllRanges();
+      document.body.classList.add("is-dragging-card");
+      card.classList.add("is-dragging");
+
+      ghost = card.cloneNode(true);
+      ghost.classList.remove("is-dragging", "is-draggable");
+      ghost.classList.add("drag-ghost");
+      ghost.style.width = `${rect.width}px`;
+
+      // Sync current <select> values onto the cloned ghost card.
+      const origSelects = card.querySelectorAll("select");
+      const cloneSelects = ghost.querySelectorAll("select");
+      origSelects.forEach((sel, i) => {
+        if (cloneSelects[i]) {
+          cloneSelects[i].selectedIndex = sel.selectedIndex;
+        }
+      });
+
+      document.body.appendChild(ghost);
+      updateGhostPosition(lastX, lastY);
+      updateHoveredColumn(lastX, lastY);
+      rafId = requestAnimationFrame(autoScrollStep);
+    }
+
+    function cleanup() {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("scroll", onScroll, { passive: true });
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("blur", onCancel);
+
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (ghost) {
+        ghost.remove();
+        ghost = null;
+      }
+      if (hoveredColumn) {
+        hoveredColumn.classList.remove("is-drag-over");
+        hoveredColumn = null;
+      }
+      card.classList.remove("is-dragging");
+      document.body.classList.remove("is-dragging-card");
+    }
+
+    function onPointerMove(moveEv) {
+      lastX = moveEv.clientX;
+      lastY = moveEv.clientY;
+
+      if (!active) {
+        if (Math.hypot(lastX - startX, lastY - startY) < DRAG_THRESHOLD_PX) {
+          return;
+        }
+        activateDrag();
+      }
+
+      moveEv.preventDefault();
+      updateGhostPosition(lastX, lastY);
+      updateHoveredColumn(lastX, lastY);
+    }
+
+    function onScroll() {
+      if (!active) return;
+      updateHoveredColumn(lastX, lastY);
+    }
+
+    function onPointerUp(upEv) {
+      if (!active) {
+        cleanup();
+        return;
+      }
+
+      updateHoveredColumn(upEv.clientX, upEv.clientY);
+      const targetHand = hoveredColumn ? hoveredColumn.dataset.handColumn : null;
+      cleanup();
+
+      if (targetHand && state.draft[idx] && state.draft[idx].hand !== targetHand) {
+        state.draft[idx].hand = targetHand;
+        render();
+      }
+    }
+
+    function onKeyDown(keyEv) {
+      if (keyEv.key === "Escape") {
+        cleanup();
+      }
+    }
+
+    function onCancel() {
+      cleanup();
+    }
+
+    window.addEventListener("pointermove", onPointerMove, { passive: false });
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("blur", onCancel);
+  }
+
+  /**
+   * Renders one droppable hand column ("Left", "Right", or "Any") with its cards
+   * and a per-column "+ Add binding" button.
+   */
+  function createHandColumn(handId, title, entries, perRuleErrors, layoutVariant) {
+    const column = document.createElement("section");
+    column.className = `hand-column hand-column--${layoutVariant}`;
+    column.dataset.handColumn = handId;
+
+    const header = document.createElement("div");
+    header.className = "column-header";
+    const heading = document.createElement("h2");
+    heading.textContent = title;
+    const countBadge = document.createElement("span");
+    countBadge.className = "tab-count";
+    countBadge.textContent = String(entries.length);
+    header.append(heading, countBadge);
+
+    const cardsWrap = document.createElement("div");
+    cardsWrap.className = "column-cards";
+
+    if (entries.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "column-empty";
+      empty.textContent = `No bindings yet. Drag a card here or click "+ Add binding" below.`;
+      cardsWrap.appendChild(empty);
+    } else {
+      for (const { rule, idx } of entries) {
+        const ruleErrs = perRuleErrors.get(idx) || [];
+        cardsWrap.appendChild(createBindingCard(rule, idx, ruleErrs));
+      }
+    }
+
+    const addColumnBtn = document.createElement("button");
+    addColumnBtn.type = "button";
+    addColumnBtn.className = "btn btn-secondary column-add-btn";
+    addColumnBtn.textContent = "+ Add binding";
+    addColumnBtn.addEventListener("click", () => addBinding(handId));
+
+    column.append(header, cardsWrap, addColumnBtn);
+    return column;
+  }
+
   function render() {
     const { perRuleErrors, globalErrors } = validateDraft();
     updateHandCounts();
     updateHeaderState(globalErrors);
 
     els.bindingsList.innerHTML = "";
-    const visibleIndices = state.draft
-      .map((rule, idx) => ({ rule, idx }))
-      .filter(({ rule }) => state.handFilter === "All" || rule.hand === state.handFilter);
+    const entriesByHand = { Left: [], Right: [], Any: [] };
+    state.draft.forEach((rule, idx) => {
+      if (Object.prototype.hasOwnProperty.call(entriesByHand, rule.hand)) {
+        entriesByHand[rule.hand].push({ rule, idx });
+      }
+    });
 
-    if (visibleIndices.length === 0) {
-      const empty = document.createElement("div");
-      empty.className = "empty-state";
-      empty.textContent =
-        state.draft.length === 0
-          ? "No bindings configured. Click '+ Add binding' to create one."
-          : "No bindings match the selected hand filter.";
-      els.bindingsList.appendChild(empty);
+    if (state.handFilter === "All") {
+      const splitRow = document.createElement("div");
+      splitRow.className = "board-split";
+      splitRow.append(
+        createHandColumn("Left", HAND_COLUMNS.Left, entriesByHand.Left, perRuleErrors, "half"),
+        createHandColumn("Right", HAND_COLUMNS.Right, entriesByHand.Right, perRuleErrors, "half")
+      );
+      els.bindingsList.append(
+        splitRow,
+        createHandColumn("Any", HAND_COLUMNS.Any, entriesByHand.Any, perRuleErrors, "full")
+      );
       return;
     }
 
-    for (const { rule, idx } of visibleIndices) {
-      const ruleErrs = perRuleErrors.get(idx) || [];
-      els.bindingsList.appendChild(createBindingCard(rule, idx, ruleErrs));
-    }
+    const selectedTitle = HAND_COLUMNS[state.handFilter] || state.handFilter;
+    const selectedEntries = entriesByHand[state.handFilter] || [];
+    els.bindingsList.appendChild(
+      createHandColumn(state.handFilter, selectedTitle, selectedEntries, perRuleErrors, "full")
+    );
   }
 
-  function addBinding() {
-    const defaultHand = state.handFilter === "All" ? "Right" : state.handFilter;
+  function addBinding(targetHand = null) {
+    const fallbackHand = state.handFilter === "All" ? "Right" : state.handFilter;
+    const defaultHand = targetHand || fallbackHand;
     const defaultAction =
       state.catalog.actions.find((a) => a.kind === "single") ||
       state.catalog.actions[0];
@@ -505,7 +748,6 @@
     }
   }
 
-  els.addBtn.addEventListener("click", addBinding);
   els.discardBtn.addEventListener("click", discardChanges);
   els.saveBtn.addEventListener("click", saveChanges);
 

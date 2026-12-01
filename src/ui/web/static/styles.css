@@ -36,7 +36,7 @@ body {
 }
 
 .app-shell {
-  max-width: 1080px;
+  max-width: 1220px;
   margin: 0 auto;
   padding: 24px 20px 64px;
 }
@@ -275,22 +275,74 @@ body {
 }
 
 /* ==========================================================================
-   Bindings List & Binding Cards (edit here to style each binding row)
+   Bindings Board, Hand Columns & Binding Cards
    ========================================================================== */
 
-.bindings-list {
+.bindings-board {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.board-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 860px) {
+  .board-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.hand-column {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 140px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.hand-column.is-drag-over {
+  border-color: var(--accent);
+  background: rgba(76, 141, 255, 0.08);
+}
+
+.column-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 4px;
+}
+
+.column-header h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.column-cards {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
-.empty-state {
+.column-empty {
   text-align: center;
-  padding: 42px 20px;
-  background: var(--surface);
+  padding: 28px 16px;
+  background: rgba(255, 255, 255, 0.015);
   border: 1px dashed var(--border);
-  border-radius: var(--radius);
+  border-radius: 10px;
   color: var(--muted);
+  font-size: 0.85rem;
 }
 
 .binding-card {
@@ -298,7 +350,38 @@ body {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 16px 18px;
-  transition: border-color 0.15s ease;
+  transition: border-color 0.15s ease, opacity 0.15s ease;
+}
+
+body.is-dragging-card {
+  user-select: none;
+  cursor: grabbing !important;
+}
+
+body.is-dragging-card * {
+  cursor: grabbing !important;
+}
+
+.binding-card.is-draggable {
+  cursor: grab;
+}
+
+.binding-card.is-dragging {
+  opacity: 0.35;
+  cursor: grabbing;
+}
+
+.drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  margin: 0;
+  pointer-events: none;
+  z-index: 1000;
+  opacity: 0.94;
+  border-color: var(--accent);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+  will-change: transform;
 }
 
 .binding-card.has-error {
@@ -322,6 +405,16 @@ body {
   color: var(--muted);
 }
 
+.drag-handle {
+  color: var(--muted);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  letter-spacing: -1px;
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
 .kind-badge {
   font-size: 0.72rem;
   font-weight: 700;
@@ -343,13 +436,17 @@ body {
 
 .card-grid {
   display: grid;
-  grid-template-columns: 150px 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 
+.hand-column--full .card-grid {
+  grid-template-columns: 140px minmax(0, 1fr) minmax(0, 1fr);
+}
+
 @media (max-width: 780px) {
-  .card-grid {
-    grid-template-columns: 1fr;
+  .hand-column--full .card-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -477,19 +574,13 @@ body {
 }
 
 /* ==========================================================================
-   List Footer Actions (+ Add binding)
+   Per-Column Footer Actions (+ Add binding)
    ========================================================================== */
 
-.list-actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 14px;
-}
-
-@media (max-width: 640px) {
-  .list-actions .btn {
-    width: 100%;
-  }
+.column-add-btn {
+  width: 100%;
+  margin-top: auto;
+  border-style: dashed;
 }
 
 /* ==========================================================================
