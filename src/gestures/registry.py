@@ -20,7 +20,25 @@ from src.gestures.pose import (
 )
 from src.gestures.poses import normalize_fingers
 
-GestureFactory = Callable[[tuple[str, ...], GestureConfig], BaseGesture]
+@dataclass(frozen=True, slots=True)
+class GestureBuildOptions:
+    """Per-binding tuning options forwarded when building a gesture recognizer."""
+
+    threshold: Optional[float] = None
+    axis: Optional[str] = None
+    target_hand: Optional[str] = None
+
+
+GestureFactory = Callable[[tuple[str, ...], GestureConfig, GestureBuildOptions], BaseGesture]
+
+
+def _resolve_swipe_axis(gesture_name: str) -> Optional[str]:
+    """Maps swipe event/axis names to 'horizontal', 'vertical', or None."""
+    if gesture_name.endswith(("_horizontal", "_left", "_right")):
+        return "horizontal"
+    if gesture_name.endswith(("_vertical", "_up", "_down")):
+        return "vertical"
+    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,12 +85,15 @@ class GestureRegistry:
             key="pinch_wheel",
             event_names=("pinch_wheel_right", "pinch_wheel_left"),
             default_fingers=("thumb", "index", "middle"),
-            factory=lambda fingers, cfg: PinchWheelGesture(
+            factory=lambda fingers, cfg, opts: PinchWheelGesture(
                 fingers=fingers,
                 distance_threshold=cfg.pinch_wheel_distance_threshold,
-                angle_threshold=cfg.wheel_angle_threshold,
+                angle_threshold=(
+                    opts.threshold if opts.threshold is not None else cfg.wheel_angle_threshold
+                ),
                 cooldown_sec=cfg.action_cooldown_sec,
                 grace_frames=cfg.dropout_grace_frames,
+                target_hand=opts.target_hand,
             ),
         )
         self.register(
@@ -84,19 +105,23 @@ class GestureRegistry:
                 "pinch_swipe_right",
             ),
             default_fingers=("thumb", "index"),
-            factory=lambda fingers, cfg: PinchSwipeGesture(
+            factory=lambda fingers, cfg, opts: PinchSwipeGesture(
                 fingers=fingers,
                 distance_threshold=cfg.pinch_wheel_distance_threshold,
-                step_threshold=cfg.swipe_step_threshold,
+                step_threshold=(
+                    opts.threshold if opts.threshold is not None else cfg.swipe_step_threshold
+                ),
                 cooldown_sec=cfg.action_cooldown_sec,
                 grace_frames=cfg.dropout_grace_frames,
+                axis=opts.axis,
+                target_hand=opts.target_hand,
             ),
         )
         self.register(
             key="pinch",
             event_names=("pinch",),
             default_fingers=("thumb", "index"),
-            factory=lambda fingers, cfg: PinchGesture(
+            factory=lambda fingers, cfg, _opts: PinchGesture(
                 fingers=fingers,
                 distance_threshold=cfg.pinch_distance_threshold,
                 cooldown_sec=cfg.pinch_cooldown_sec,
@@ -106,12 +131,15 @@ class GestureRegistry:
             key="pose_wheel",
             event_names=("pose_wheel_right", "pose_wheel_left"),
             default_fingers=("index",),
-            factory=lambda fingers, cfg: PoseWheelGesture(
+            factory=lambda fingers, cfg, opts: PoseWheelGesture(
                 fingers=fingers,
-                angle_threshold=cfg.wheel_angle_threshold,
+                angle_threshold=(
+                    opts.threshold if opts.threshold is not None else cfg.wheel_angle_threshold
+                ),
                 cooldown_sec=cfg.action_cooldown_sec,
                 pinch_exclusion_threshold=cfg.pinch_distance_threshold,
                 grace_frames=cfg.dropout_grace_frames,
+                target_hand=opts.target_hand,
             ),
         )
         self.register(
@@ -123,19 +151,23 @@ class GestureRegistry:
                 "pose_swipe_right",
             ),
             default_fingers=("index",),
-            factory=lambda fingers, cfg: PoseSwipeGesture(
+            factory=lambda fingers, cfg, opts: PoseSwipeGesture(
                 fingers=fingers,
-                step_threshold=cfg.swipe_step_threshold,
+                step_threshold=(
+                    opts.threshold if opts.threshold is not None else cfg.swipe_step_threshold
+                ),
                 cooldown_sec=cfg.action_cooldown_sec,
                 pinch_exclusion_threshold=cfg.pinch_distance_threshold,
                 grace_frames=cfg.dropout_grace_frames,
+                axis=opts.axis,
+                target_hand=opts.target_hand,
             ),
         )
         self.register(
             key="pose",
             event_names=("pose",),
             default_fingers=("index",),
-            factory=lambda fingers, cfg: PoseGesture(
+            factory=lambda fingers, cfg, _opts: PoseGesture(
                 fingers=fingers,
                 hold_sec=cfg.pose_hold_duration_sec,
                 cooldown_sec=cfg.pose_cooldown_sec,
@@ -149,11 +181,11 @@ class GestureRegistry:
         bindings: dict[str, list[BindingRule]],
         gesture_cfg: Optional[GestureConfig] = None,
     ) -> list[BaseGesture]:
-        """Deduplicates and instantiates recognizers required by the given binding rules."""
+        """Deduplicates and instantiates isolated recognizers required by binding rules."""
         cfg = gesture_cfg or GestureConfig()
-        required: list[tuple[str, tuple[str, ...]]] = []
+        required: list[tuple[str, tuple[str, ...], GestureBuildOptions]] = []
 
-        for rules in bindings.values():
+        for hand_label, rules in bindings.items():
             for rule in rules:
                 lookup_name = (
                     AXIS_GESTURES[rule.gesture][0]
@@ -165,11 +197,20 @@ class GestureRegistry:
                     raise ValueError(f"Unknown gesture event name in bindings: '{rule.gesture}'")
                 spec = self._specs[spec_key]
                 fingers = rule.fingers if rule.fingers is not None else spec.default_fingers
-                pair = (spec_key, fingers)
-                if pair not in required:
-                    required.append(pair)
+                opts = (
+                    GestureBuildOptions(
+                        threshold=rule.threshold,
+                        axis=_resolve_swipe_axis(rule.gesture),
+                        target_hand=None if hand_label == "Any" else hand_label,
+                    )
+                    if spec_key.endswith(("_swipe", "_wheel"))
+                    else GestureBuildOptions()
+                )
+                entry = (spec_key, fingers, opts)
+                if entry not in required:
+                    required.append(entry)
 
         return [
-            self._specs[spec_key].factory(fingers, cfg)
-            for spec_key, fingers in required
+            self._specs[spec_key].factory(fingers, cfg, opts)
+            for spec_key, fingers, opts in required
         ]

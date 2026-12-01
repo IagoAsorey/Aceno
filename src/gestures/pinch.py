@@ -105,9 +105,11 @@ class PinchWheelGesture(BaseGesture):
         angle_threshold: float = 0.26,
         cooldown_sec: float = 0.12,
         grace_frames: int = 3,
+        target_hand: Optional[str] = None,
     ) -> None:
         self.fingers: tuple[str, ...] = normalize_fingers(fingers)
         self.distance_threshold = distance_threshold
+        self.target_hand = target_hand
         self._tracker = WheelMovementTracker(
             prefix="pinch",
             angle_threshold=angle_threshold,
@@ -121,6 +123,8 @@ class PinchWheelGesture(BaseGesture):
 
     def update(self, hand: HandData) -> tuple[bool, Optional[GestureEvent]]:
         """Evaluates the exact pinch pose and angular rotation for a detected hand."""
+        if self.target_hand is not None and hand.label != self.target_hand:
+            return False, None
         if not hand.landmarks:
             self.reset(hand.label)
             return False, None
@@ -163,14 +167,18 @@ class PinchSwipeGesture(BaseGesture):
         step_threshold: float = 0.035,
         cooldown_sec: float = 0.12,
         grace_frames: int = 3,
+        axis: Optional[str] = None,
+        target_hand: Optional[str] = None,
     ) -> None:
         self.fingers: tuple[str, ...] = normalize_fingers(fingers)
         self.distance_threshold = distance_threshold
+        self.target_hand = target_hand
         self._tracker = SwipeMovementTracker(
             prefix="pinch",
             step_threshold=step_threshold,
             cooldown_sec=cooldown_sec,
             grace_frames=grace_frames,
+            axis=axis,
         )
 
     def reset(self, hand_label: str) -> None:
@@ -179,6 +187,8 @@ class PinchSwipeGesture(BaseGesture):
 
     def update(self, hand: HandData) -> tuple[bool, Optional[GestureEvent]]:
         """Evaluates the exact pinch pose and 2D swipe movement for a detected hand."""
+        if self.target_hand is not None and hand.label != self.target_hand:
+            return False, None
         if not hand.landmarks:
             self.reset(hand.label)
             return False, None

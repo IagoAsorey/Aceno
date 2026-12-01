@@ -115,12 +115,14 @@ class ActionConfig:
 
 @dataclass(frozen=True, slots=True)
 class BindingRule:
-    """Maps a gesture (and optional finger set) to an action name."""
+    """Maps a gesture (and optional finger set) to an action name and tuning options."""
 
     gesture: str
     action: str
     fingers: Optional[tuple[str, ...]] = None
     invert: bool = False
+    threshold: Optional[float] = None
+    step: Optional[int] = None
 
 
 @dataclass(slots=True)

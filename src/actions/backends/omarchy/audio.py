@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from src.actions.base import AxisAction, AxisCommandAction, BaseAction, CommandAction
+from src.actions.base import (
+    ActionStepSpec,
+    AxisAction,
+    AxisCommandAction,
+    BaseAction,
+    CommandAction,
+)
 
 if TYPE_CHECKING:
     from src.config.schema import ActionConfig
@@ -14,6 +20,8 @@ class VolumeAction(AxisCommandAction):
     """Adjusts system audio output volume via omarchy-audio-output-volume."""
 
     def __init__(self, step: int = 10) -> None:
+        self.step = step
+        self.step_spec = ActionStepSpec(default=step, min_value=1, max_value=50, unit="%")
         super().__init__(
             binary_name="omarchy-audio-output-volume",
             positive_args=[f"+{step}"],
@@ -23,6 +31,10 @@ class VolumeAction(AxisCommandAction):
             positive_color=(255, 200, 0),
             negative_color=(255, 200, 0),
         )
+
+    def with_step(self, step: int) -> VolumeAction:
+        """Returns a VolumeAction configured with a per-binding step percentage."""
+        return VolumeAction(step=step)
 
 
 class VolumeMuteAction(CommandAction):

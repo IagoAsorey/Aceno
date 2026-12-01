@@ -48,6 +48,10 @@ def format_bindings_toml(bindings: dict[str, list[BindingRule]]) -> str:
             lines.append(f"action = {json.dumps(rule.action)}")
             if rule.invert:
                 lines.append("invert = true")
+            if rule.threshold is not None:
+                lines.append(f"threshold = {round(rule.threshold, 4)}")
+            if rule.step is not None:
+                lines.append(f"step = {int(rule.step)}")
             blocks.append("\n".join(lines))
     return "\n\n".join(blocks)
 

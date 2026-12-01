@@ -53,12 +53,41 @@ def _parse_bindings(raw_bindings: dict[str, Any]) -> dict[str, list[BindingRule]
                 )
             raw_fingers = rule.get("fingers")
             fingers = normalize_fingers(raw_fingers) if raw_fingers is not None else None
+
+            raw_threshold = rule.get("threshold")
+            threshold: Optional[float] = None
+            if raw_threshold is not None:
+                if (
+                    isinstance(raw_threshold, bool)
+                    or not isinstance(raw_threshold, (int, float))
+                    or float(raw_threshold) <= 0
+                ):
+                    raise ValueError(
+                        f"'bindings.{hand_label}[{idx}].threshold' must be a positive number."
+                    )
+                threshold = float(raw_threshold)
+
+            raw_step = rule.get("step")
+            step: Optional[int] = None
+            if raw_step is not None:
+                if (
+                    isinstance(raw_step, bool)
+                    or not isinstance(raw_step, int)
+                    or raw_step <= 0
+                ):
+                    raise ValueError(
+                        f"'bindings.{hand_label}[{idx}].step' must be a positive integer."
+                    )
+                step = int(raw_step)
+
             hand_rules.append(
                 BindingRule(
                     gesture=gesture.strip(),
                     action=action.strip(),
                     fingers=fingers,
                     invert=bool(rule.get("invert", False)),
+                    threshold=threshold,
+                    step=step,
                 )
             )
         parsed[str(hand_label)] = hand_rules

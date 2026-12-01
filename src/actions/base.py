@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 import shutil
 import subprocess
 import sys
@@ -83,11 +84,26 @@ class CallbackAction(BaseAction):
         return result if result is not None else self.label
 
 
+@dataclass(frozen=True, slots=True)
+class ActionStepSpec:
+    """Declares configurable increment bounds for gradual AxisActions."""
+
+    default: int
+    min_value: int = 1
+    max_value: int = 50
+    unit: str = "%"
+
+
 class AxisAction(ABC):
     """Bidirectional action pairing positive (+) and negative (-) BaseActions."""
 
     positive: BaseAction
     negative: BaseAction
+    step_spec: Optional[ActionStepSpec] = None
+
+    def with_step(self, step: int) -> AxisAction:
+        """Returns a copy configured with the given increment step, if supported."""
+        return self
 
     def for_direction(self, positive: bool) -> BaseAction:
         """Returns the BaseAction corresponding to the requested direction."""

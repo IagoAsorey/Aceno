@@ -16,10 +16,10 @@ class GestureRouter:
             hand: list(rules) for hand, rules in (bindings or {}).items()
         }
 
-    def resolve_with_direction(
+    def resolve_rule(
         self, event: GestureEvent
-    ) -> Optional[tuple[str, Optional[bool]]]:
-        """Looks up `(action_name, direction)` matching `(hand_label, gesture_name, fingers)`.
+    ) -> Optional[tuple[BindingRule, Optional[bool]]]:
+        """Looks up `(BindingRule, direction)` matching `(hand_label, gesture_name, fingers)`.
 
         `direction` is `True` for positive axis events, `False` for negative axis events
         (flipped when `rule.invert` is True), or `None` for exact single-event bindings.
@@ -34,15 +34,25 @@ class GestureRouter:
                     continue
 
                 if rule.gesture == event.name:
-                    return rule.action, None
+                    return rule, None
 
                 if axis_pair := AXIS_GESTURES.get(rule.gesture):
                     pos_event, neg_event = axis_pair
                     if event.name == pos_event:
-                        return rule.action, not rule.invert
+                        return rule, not rule.invert
                     if event.name == neg_event:
-                        return rule.action, rule.invert
+                        return rule, rule.invert
         return None
+
+    def resolve_with_direction(
+        self, event: GestureEvent
+    ) -> Optional[tuple[str, Optional[bool]]]:
+        """Looks up `(action_name, direction)` matching `(hand_label, gesture_name, fingers)`."""
+        resolved = self.resolve_rule(event)
+        if resolved is None:
+            return None
+        rule, direction = resolved
+        return rule.action, direction
 
     def resolve(self, event: GestureEvent) -> Optional[str]:
         """Looks up the action name matching (hand_label, gesture_name, fingers)."""

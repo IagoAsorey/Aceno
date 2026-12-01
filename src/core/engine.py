@@ -70,6 +70,7 @@ class GestureEngine:
         self._reload_check_interval_sec = max(0.0, reload_check_interval_sec)
         self._last_reload_check_ts: Optional[float] = None
         self._config_mtime_ns: Optional[int] = self._read_config_mtime_ns()
+        self._step_action_cache: dict[tuple[str, int], AxisAction] = {}
         self._missing_frames: dict[str, int] = {"Right": 0, "Left": 0}
         self._last_hand_seen_ts: Optional[float] = None
         self.is_idle: bool = False
@@ -149,6 +150,7 @@ class GestureEngine:
         """Applies updated default bindings and rebuilds recognizers when default profile is active."""
         copied = {hand: list(rules) for hand, rules in new_bindings.items()}
         self.profiles["default"] = copied
+        self._step_action_cache.clear()
         # Refresh mtime snapshot so direct callbacks (e.g. --web-ui) do not trigger a redundant disk reload.
         self._config_mtime_ns = self._read_config_mtime_ns()
         if self.active_profile != "default":
@@ -198,11 +200,12 @@ class GestureEngine:
                 if event is None:
                     continue
 
-                resolved = self.router.resolve_with_direction(event)
+                resolved = self.router.resolve_rule(event)
                 if resolved is None:
                     continue
 
-                action_name, direction = resolved
+                rule, direction = resolved
+                action_name = rule.action
                 if self.paused and action_name != "toggle_pause":
                     continue
 
@@ -211,6 +214,13 @@ class GestureEngine:
                     continue
 
                 if isinstance(action, AxisAction):
+                    if rule.step is not None and action.step_spec is not None:
+                        cache_key = (action_name, rule.step)
+                        step_action = self._step_action_cache.get(cache_key)
+                        if step_action is None:
+                            step_action = action.with_step(rule.step)
+                            self._step_action_cache[cache_key] = step_action
+                        action = step_action
                     target_action = action.for_direction(
                         True if direction is None else direction
                     )

@@ -165,11 +165,13 @@ class SwipeMovementTracker:
         step_threshold: float = 0.035,
         cooldown_sec: float = 0.12,
         grace_frames: int = 3,
+        axis: Optional[str] = None,
     ) -> None:
         self.prefix = prefix
         self.step_threshold = step_threshold
         self.cooldown_sec = cooldown_sec
         self.grace_frames = max(0, grace_frames)
+        self.axis = axis
         self._tracks: dict[str, _SwipeState] = {
             "Right": _SwipeState(),
             "Left": _SwipeState(),
@@ -215,8 +217,21 @@ class SwipeMovementTracker:
         delta_y = track.anchor_y - current_y
         effective_threshold = self.step_threshold * scale
 
-        if max(abs(delta_x), abs(delta_y)) < effective_threshold:
-            return None
+        if self.axis == "horizontal":
+            if abs(delta_x) < effective_threshold:
+                return None
+            direction = "right" if delta_x > 0 else "left"
+        elif self.axis == "vertical":
+            if abs(delta_y) < effective_threshold:
+                return None
+            direction = "up" if delta_y > 0 else "down"
+        else:
+            if max(abs(delta_x), abs(delta_y)) < effective_threshold:
+                return None
+            if abs(delta_x) >= abs(delta_y):
+                direction = "right" if delta_x > 0 else "left"
+            else:
+                direction = "up" if delta_y > 0 else "down"
 
         now = time.monotonic()
         if (now - track.last_trigger_ts) < self.cooldown_sec:
@@ -225,9 +240,4 @@ class SwipeMovementTracker:
         track.anchor_x = current_x
         track.anchor_y = current_y
         track.last_trigger_ts = now
-
-        if abs(delta_x) >= abs(delta_y):
-            direction = "right" if delta_x > 0 else "left"
-        else:
-            direction = "up" if delta_y > 0 else "down"
         return f"{self.prefix}_swipe_{direction}"

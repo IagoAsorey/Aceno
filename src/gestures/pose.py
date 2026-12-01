@@ -83,9 +83,11 @@ class PoseWheelGesture(BaseGesture):
         cooldown_sec: float = 0.12,
         pinch_exclusion_threshold: float = 0.05,
         grace_frames: int = 3,
+        target_hand: Optional[str] = None,
     ) -> None:
         self.fingers: tuple[str, ...] = normalize_fingers(fingers)
         self.pinch_exclusion_threshold = pinch_exclusion_threshold
+        self.target_hand = target_hand
         self._tracker = WheelMovementTracker(
             prefix="pose",
             angle_threshold=angle_threshold,
@@ -99,6 +101,8 @@ class PoseWheelGesture(BaseGesture):
 
     def update(self, hand: HandData) -> tuple[bool, Optional[GestureEvent]]:
         """Evaluates the exact extended-finger pose and angular rotation for a hand."""
+        if self.target_hand is not None and hand.label != self.target_hand:
+            return False, None
         if not hand.landmarks:
             self.reset(hand.label)
             return False, None
@@ -143,14 +147,18 @@ class PoseSwipeGesture(BaseGesture):
         cooldown_sec: float = 0.12,
         pinch_exclusion_threshold: float = 0.05,
         grace_frames: int = 3,
+        axis: Optional[str] = None,
+        target_hand: Optional[str] = None,
     ) -> None:
         self.fingers: tuple[str, ...] = normalize_fingers(fingers)
         self.pinch_exclusion_threshold = pinch_exclusion_threshold
+        self.target_hand = target_hand
         self._tracker = SwipeMovementTracker(
             prefix="pose",
             step_threshold=step_threshold,
             cooldown_sec=cooldown_sec,
             grace_frames=grace_frames,
+            axis=axis,
         )
 
     def reset(self, hand_label: str) -> None:
@@ -159,6 +167,8 @@ class PoseSwipeGesture(BaseGesture):
 
     def update(self, hand: HandData) -> tuple[bool, Optional[GestureEvent]]:
         """Evaluates the exact extended-finger pose and 2D displacement for a hand."""
+        if self.target_hand is not None and hand.label != self.target_hand:
+            return False, None
         if not hand.landmarks:
             self.reset(hand.label)
             return False, None
