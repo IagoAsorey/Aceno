@@ -236,12 +236,20 @@ body {
   font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 
 .tab-btn.is-active {
   color: var(--text);
   border-color: var(--accent);
   background: rgba(76, 141, 255, 0.14);
+}
+
+.tab-btn.is-drag-over {
+  color: var(--text);
+  border-color: var(--accent);
+  background: rgba(76, 141, 255, 0.24);
+  transform: scale(1.04);
 }
 
 .tab-count {

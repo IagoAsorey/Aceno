@@ -443,27 +443,43 @@
     let lastY = startY;
     let active = false;
     let ghost = null;
-    let hoveredColumn = null;
+    let hoveredTarget = null;
     let rafId = null;
 
-    function findColumnAtPoint(clientX, clientY) {
-      return (
-        document
-          .elementsFromPoint(clientX, clientY)
-          .find((el) => el.classList && el.classList.contains("hand-column")) || null
-      );
+    function findDropTargetAtPoint(clientX, clientY) {
+      const elements = document.elementsFromPoint(clientX, clientY);
+      for (const el of elements) {
+        if (!(el instanceof Element)) continue;
+
+        const tab = el.closest(".tab-btn[data-hand]");
+        if (tab) {
+          const hand = tab.getAttribute("data-hand");
+          if (hand === "Left" || hand === "Right" || hand === "Any") {
+            return { element: tab, hand };
+          }
+        }
+
+        if (el.classList.contains("hand-column") && el.dataset.handColumn) {
+          return { element: el, hand: el.dataset.handColumn };
+        }
+      }
+      return null;
     }
 
-    function updateHoveredColumn(clientX, clientY) {
-      const nextCol = findColumnAtPoint(clientX, clientY);
-      if (nextCol !== hoveredColumn) {
-        if (hoveredColumn) {
-          hoveredColumn.classList.remove("is-drag-over");
+    function updateHoveredTarget(clientX, clientY) {
+      const nextTarget = findDropTargetAtPoint(clientX, clientY);
+      const prevEl = hoveredTarget ? hoveredTarget.element : null;
+      const nextEl = nextTarget ? nextTarget.element : null;
+      if (prevEl !== nextEl) {
+        if (prevEl) {
+          prevEl.classList.remove("is-drag-over");
         }
-        hoveredColumn = nextCol;
-        if (hoveredColumn) {
-          hoveredColumn.classList.add("is-drag-over");
+        hoveredTarget = nextTarget;
+        if (nextEl) {
+          nextEl.classList.add("is-drag-over");
         }
+      } else {
+        hoveredTarget = nextTarget;
       }
     }
 
@@ -487,7 +503,7 @@
 
       if (deltaY !== 0) {
         window.scrollBy(0, deltaY);
-        updateHoveredColumn(lastX, lastY);
+        updateHoveredTarget(lastX, lastY);
       }
       rafId = requestAnimationFrame(autoScrollStep);
     }
@@ -514,7 +530,7 @@
 
       document.body.appendChild(ghost);
       updateGhostPosition(lastX, lastY);
-      updateHoveredColumn(lastX, lastY);
+      updateHoveredTarget(lastX, lastY);
       rafId = requestAnimationFrame(autoScrollStep);
     }
 
@@ -534,9 +550,9 @@
         ghost.remove();
         ghost = null;
       }
-      if (hoveredColumn) {
-        hoveredColumn.classList.remove("is-drag-over");
-        hoveredColumn = null;
+      if (hoveredTarget) {
+        hoveredTarget.element.classList.remove("is-drag-over");
+        hoveredTarget = null;
       }
       card.classList.remove("is-dragging");
       document.body.classList.remove("is-dragging-card");
@@ -555,12 +571,12 @@
 
       moveEv.preventDefault();
       updateGhostPosition(lastX, lastY);
-      updateHoveredColumn(lastX, lastY);
+      updateHoveredTarget(lastX, lastY);
     }
 
     function onScroll() {
       if (!active) return;
-      updateHoveredColumn(lastX, lastY);
+      updateHoveredTarget(lastX, lastY);
     }
 
     function onPointerUp(upEv) {
@@ -569,12 +585,15 @@
         return;
       }
 
-      updateHoveredColumn(upEv.clientX, upEv.clientY);
-      const targetHand = hoveredColumn ? hoveredColumn.dataset.handColumn : null;
+      updateHoveredTarget(upEv.clientX, upEv.clientY);
+      const targetHand = hoveredTarget ? hoveredTarget.hand : null;
       cleanup();
 
       if (targetHand && state.draft[idx] && state.draft[idx].hand !== targetHand) {
         state.draft[idx].hand = targetHand;
+        if (state.handFilter !== "All" && state.handFilter !== targetHand) {
+          showToast(`Moved binding to ${HAND_COLUMNS[targetHand] || targetHand}.`, "ok");
+        }
         render();
       }
     }
