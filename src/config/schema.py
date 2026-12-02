@@ -8,6 +8,14 @@ from typing import Optional
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 DEFAULT_CONFIG_PATH = BASE_DIR / "config" / "default.toml"
+VALID_CAMERA_BACKENDS: tuple[str, ...] = (
+    "auto",
+    "default",
+    "v4l2",
+    "dshow",
+    "msmf",
+    "avfoundation",
+)
 DEFAULT_MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/"
     "hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task"
@@ -24,7 +32,7 @@ class CameraConfig:
     fps: int = 30
     fourcc: str = "MJPG"
     buffer_size: int = 1
-    use_v4l2: bool = True
+    backend: str = "auto"
     idle_fps: float = 5.0
     idle_timeout_sec: float = 10.0
 

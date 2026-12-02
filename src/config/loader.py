@@ -11,6 +11,7 @@ from typing import Any, Callable, Optional, TypeVar
 from src.config.schema import (
     BASE_DIR,
     DEFAULT_CONFIG_PATH,
+    VALID_CAMERA_BACKENDS,
     ActionConfig,
     AppConfig,
     BindingRule,
@@ -247,6 +248,11 @@ def _validate_config(
         raise ValueError("'camera.width' and 'camera.height' must be positive integers.")
     if camera.fps <= 0 or camera.buffer_size <= 0:
         raise ValueError("'camera.fps' and 'camera.buffer_size' must be positive integers.")
+    if camera.backend not in VALID_CAMERA_BACKENDS:
+        raise ValueError(
+            f"'camera.backend' must be one of {list(VALID_CAMERA_BACKENDS)}, "
+            f"got '{camera.backend}'."
+        )
     if ui.hud_feedback_duration_sec < 0:
         raise ValueError("'ui.hud_feedback_duration_sec' must be >= 0.")
     if detector.max_num_hands <= 0:
@@ -272,7 +278,12 @@ def load_config(path: Optional[Path | str] = None) -> AppConfig:
             base_data = tomllib.load(base_fh)
         data = _merge_toml_sections(base_data, data)
 
-    camera = _load_section(CameraConfig, data.get("camera"), section_name="camera")
+    camera = _load_section(
+        CameraConfig,
+        data.get("camera"),
+        section_name="camera",
+        converters={"backend": lambda v: str(v).strip().lower()},
+    )
     ui = _load_section(UIConfig, data.get("ui"), section_name="ui")
     detector = _load_section(
         DetectorConfig,

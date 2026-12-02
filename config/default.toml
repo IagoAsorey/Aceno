@@ -5,7 +5,7 @@ height = 480
 fps = 30
 fourcc = "MJPG"
 buffer_size = 1
-use_v4l2 = true
+backend = "auto"
 idle_fps = 5.0
 idle_timeout_sec = 10.0
 
