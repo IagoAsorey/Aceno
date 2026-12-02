@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from typing import Callable, Iterator, Optional
+from typing import Any, Callable, Iterator, Optional
 
 from src.core.types import FrameSnapshot
 from src.ui.base import BaseVisualizer
@@ -83,16 +83,26 @@ class WebStreamVisualizer(BaseVisualizer):
     def __init__(self, hub: VideoStreamHub, jpeg_quality: int = 80) -> None:
         self.hub = hub
         self.jpeg_quality = max(10, min(100, int(jpeg_quality)))
+        self._cv2: Any = None
+        self._render_frame: Optional[Callable[[FrameSnapshot], Any]] = None
+
+    def _ensure_renderer(self) -> tuple[Any, Callable[[FrameSnapshot], Any]]:
+        """Lazily imports and caches OpenCV and the HUD renderer on first stream client."""
+        if self._cv2 is None or self._render_frame is None:
+            # Deferred import keeps Web UI and CLI usable without OpenCV when not streaming.
+            import cv2
+            from src.ui.opencv_hud import render_annotated_frame
+
+            self._cv2 = cv2
+            self._render_frame = render_annotated_frame
+        return self._cv2, self._render_frame
 
     def render(self, snapshot: FrameSnapshot) -> bool:
         """Renders and publishes the annotated frame when at least one viewer is connected."""
         if not self.hub.has_clients:
             return False
 
-        # Lazy import keeps Web UI and CLI usable without OpenCV when not streaming video.
-        import cv2
-        from src.ui.opencv_hud import render_annotated_frame
-
+        cv2, render_annotated_frame = self._ensure_renderer()
         annotated = render_annotated_frame(snapshot)
         ok, encoded = cv2.imencode(
             ".jpg",

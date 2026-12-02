@@ -1,19 +1,24 @@
 (() => {
   "use strict";
 
-  // Client-side draft state; changes are kept in memory until Save is clicked.
+  /* --------------------------------------------------------------------------
+   * Application State & DOM References
+   * ----------------------------------------------------------------------- */
+
+  // Client-side draft state; edits remain in memory until Save is clicked.
   const state = {
     catalog: null,
+    actionsByName: new Map(),
+    gesturesByName: new Map(),
     savedJson: "[]",
     draft: [],
     handFilter: "All",
     saving: false,
     previewAvailable: false,
     previewOpen: false,
-    previewConnected: false,
   };
 
-  const PREVIEW_STORAGE_KEY = "gsc.previewOpen";
+  const PREVIEW_STORAGE_KEY = "aceno.previewOpen";
 
   const HAND_COLUMNS = {
     Left: "Left Hand",
@@ -24,7 +29,6 @@
   const els = {
     configPath: document.getElementById("config-path"),
     dirtyBadge: document.getElementById("dirty-badge"),
-    dirtyActions: document.getElementById("dirty-actions"),
     discardBtn: document.getElementById("discard-btn"),
     saveBtn: document.getElementById("save-btn"),
     globalErrors: document.getElementById("global-errors"),
@@ -43,20 +47,35 @@
   let toastTimer = null;
   let previewDisconnectTimer = null;
 
+  /* --------------------------------------------------------------------------
+   * Catalog & State Helpers
+   * ----------------------------------------------------------------------- */
+
   function deepClone(obj) {
     return JSON.parse(JSON.stringify(obj));
   }
 
+  function rebuildCatalogIndex(catalog) {
+    state.catalog = catalog;
+    state.actionsByName = new Map(catalog.actions.map((a) => [a.name, a]));
+    state.gesturesByName = new Map(catalog.gestures.map((g) => [g.name, g]));
+  }
+
   function actionByName(name) {
-    return state.catalog.actions.find((a) => a.name === name) || null;
+    return state.actionsByName.get(name) || null;
   }
 
   function gestureByName(name) {
-    return state.catalog.gestures.find((g) => g.name === name) || null;
+    return state.gesturesByName.get(name) || null;
   }
 
   function gesturesForKind(kind) {
     return state.catalog.gestures.filter((g) => g.kind === kind);
+  }
+
+  function countActiveFingers(fingers) {
+    if (!Array.isArray(fingers)) return 0;
+    return fingers.reduce((acc, v) => acc + (v ? 1 : 0), 0);
   }
 
   function isDirty() {
@@ -67,6 +86,15 @@
     const div = document.createElement("div");
     div.textContent = text;
     return div.innerHTML;
+  }
+
+  async function parseJsonResponse(response) {
+    const raw = await response.text();
+    try {
+      return JSON.parse(raw);
+    } catch (_) {
+      throw new Error(`Unexpected server response (HTTP ${response.status}).`);
+    }
   }
 
   function showToast(message, type = "ok") {
@@ -80,9 +108,13 @@
     }, 3200);
   }
 
+  /* --------------------------------------------------------------------------
+   * Client-Side Validation (mirrors src/ui/web/catalog.py)
+   * ----------------------------------------------------------------------- */
+
   /**
    * Validates the full draft binding list before allowing Save.
-   * Mirrors the server-side rules in src/ui/web/catalog.py.
+   * Returns both per-card error lists and a deduplicated global summary.
    */
   function validateDraft() {
     const perRuleErrors = new Map();
@@ -104,14 +136,12 @@
         ruleErrs.push(`'${rule.action}' requires a ${actionMeta.kind} gesture.`);
       }
 
-      const sum = Array.isArray(rule.fingers)
-        ? rule.fingers.reduce((acc, v) => acc + (v ? 1 : 0), 0)
-        : 0;
-      if (sum === 0) {
+      const activeFingers = countActiveFingers(rule.fingers);
+      if (activeFingers === 0) {
         ruleErrs.push("Select at least one finger.");
       } else if (gestureMeta && gestureMeta.family === "pinch") {
         // Pinch distance calculation always compares Thumb against at least one other finger.
-        if (!rule.fingers[0] || sum < 2) {
+        if (!rule.fingers[0] || activeFingers < 2) {
           ruleErrs.push("Pinch gestures require Thumb and at least one other finger.");
         }
       }
@@ -130,10 +160,26 @@
         seen.set(key, idx);
       }
 
+      const movement = gestureMeta?.movement;
+      if (movement && rule.threshold !== null && rule.threshold !== undefined) {
+        const val = Number(rule.threshold);
+        if (
+          !Number.isFinite(val) ||
+          val < movement.min_threshold - 1e-6 ||
+          val > movement.max_threshold + 1e-6
+        ) {
+          ruleErrs.push(
+            `Threshold must be between ${movement.min_threshold} and ${movement.max_threshold}.`
+          );
+        }
+      }
+
       if (actionMeta?.step && rule.step !== null && rule.step !== undefined) {
         const s = Number(rule.step);
         if (!Number.isInteger(s) || s < actionMeta.step.min || s > actionMeta.step.max) {
-          ruleErrs.push(`Step must be an integer between ${actionMeta.step.min} and ${actionMeta.step.max}.`);
+          ruleErrs.push(
+            `Step must be an integer between ${actionMeta.step.min} and ${actionMeta.step.max}.`
+          );
         }
       }
 
@@ -329,8 +375,8 @@
       const label = fingerMeta ? fingerMeta.label : `Finger ${fingerIdx + 1}`;
 
       const fingerGroup = document.createElementNS(SVG_NS, "g");
-      const stateClass = active ? "is-active" : isPinch ? "is-open" : "is-folded";
-      fingerGroup.setAttribute("class", `svg-finger ${stateClass}`);
+      const stateClass = active ? "is-active" : isPinch ? "" : "is-folded";
+      fingerGroup.setAttribute("class", stateClass ? `svg-finger ${stateClass}` : "svg-finger");
       fingerGroup.setAttribute("role", "button");
       fingerGroup.setAttribute("tabindex", "0");
       fingerGroup.setAttribute("aria-label", label);
@@ -368,7 +414,7 @@
       handGroup.appendChild(fingerGroup);
     });
 
-    const activeCount = rule.fingers.reduce((acc, v) => acc + (v ? 1 : 0), 0);
+    const activeCount = countActiveFingers(rule.fingers);
     if (isPinch && rule.fingers[0] && activeCount >= 2) {
       const ring = document.createElementNS(SVG_NS, "circle");
       ring.setAttribute("cx", "44");
@@ -630,7 +676,7 @@
         rule.threshold = null;
       }
       if (nextGesture && nextGesture.family === "pinch") {
-        const activeCount = rule.fingers.reduce((acc, v) => acc + (v ? 1 : 0), 0);
+        const activeCount = countActiveFingers(rule.fingers);
         if (!rule.fingers[0] || activeCount < 2) {
           rule.fingers = [...nextGesture.default_fingers];
         }
@@ -878,9 +924,9 @@
    * Renders one droppable hand column ("Left", "Right", or "Any") with its cards
    * and a per-column "+ Add binding" button.
    */
-  function createHandColumn(handId, title, entries, perRuleErrors, layoutVariant) {
+  function createHandColumn(handId, title, entries, perRuleErrors) {
     const column = document.createElement("section");
-    column.className = `hand-column hand-column--${layoutVariant}`;
+    column.className = "hand-column";
     column.dataset.handColumn = handId;
 
     const header = document.createElement("div");
@@ -934,12 +980,12 @@
       const splitRow = document.createElement("div");
       splitRow.className = "board-split";
       splitRow.append(
-        createHandColumn("Left", HAND_COLUMNS.Left, entriesByHand.Left, perRuleErrors, "half"),
-        createHandColumn("Right", HAND_COLUMNS.Right, entriesByHand.Right, perRuleErrors, "half")
+        createHandColumn("Left", HAND_COLUMNS.Left, entriesByHand.Left, perRuleErrors),
+        createHandColumn("Right", HAND_COLUMNS.Right, entriesByHand.Right, perRuleErrors)
       );
       els.bindingsList.append(
         splitRow,
-        createHandColumn("Any", HAND_COLUMNS.Any, entriesByHand.Any, perRuleErrors, "full")
+        createHandColumn("Any", HAND_COLUMNS.Any, entriesByHand.Any, perRuleErrors)
       );
       return;
     }
@@ -947,7 +993,7 @@
     const selectedTitle = HAND_COLUMNS[state.handFilter] || state.handFilter;
     const selectedEntries = entriesByHand[state.handFilter] || [];
     els.bindingsList.appendChild(
-      createHandColumn(state.handFilter, selectedTitle, selectedEntries, perRuleErrors, "full")
+      createHandColumn(state.handFilter, selectedTitle, selectedEntries, perRuleErrors)
     );
   }
 
@@ -985,7 +1031,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ bindings: state.draft }),
       });
-      const data = await response.json();
+      const data = await parseJsonResponse(response);
       if (!response.ok || !data.ok) {
         const msg = (data.errors || ["Failed to save configuration."]).join(" ");
         showToast(msg, "error");
@@ -1009,6 +1055,10 @@
     render();
   }
 
+  /* --------------------------------------------------------------------------
+   * Camera Preview Stream & Initialization
+   * ----------------------------------------------------------------------- */
+
   function disconnectPreviewStream() {
     if (previewDisconnectTimer) {
       clearTimeout(previewDisconnectTimer);
@@ -1019,7 +1069,6 @@
     els.previewStream.classList.add("hidden");
     els.previewPlaceholder.classList.remove("hidden");
     els.previewStatusDot.classList.remove("is-live");
-    state.previewConnected = false;
   }
 
   function setPreviewOpen(open, { persist = true, immediate = false } = {}) {
@@ -1039,7 +1088,6 @@
     }
 
     if (shouldOpen) {
-      state.previewConnected = false;
       els.previewStatusDot.classList.remove("is-live");
       els.previewPlaceholder.textContent = "Connecting to camera...";
       els.previewPlaceholder.classList.remove("hidden");
@@ -1070,11 +1118,11 @@
   async function init() {
     try {
       const response = await fetch("/api/state");
-      const data = await response.json();
+      const data = await parseJsonResponse(response);
       if (!response.ok || !data.ok) {
         throw new Error((data.errors || ["Failed to load configuration state."]).join(" "));
       }
-      state.catalog = data.catalog;
+      rebuildCatalogIndex(data.catalog);
       state.draft = deepClone(data.bindings);
       state.savedJson = JSON.stringify(data.bindings);
       state.previewAvailable = Boolean(data.preview_available);
@@ -1115,7 +1163,6 @@
 
   els.previewStream.addEventListener("load", () => {
     if (!state.previewOpen) return;
-    state.previewConnected = true;
     els.previewStream.classList.remove("hidden");
     els.previewPlaceholder.classList.add("hidden");
     els.previewStatusDot.classList.add("is-live");
@@ -1126,7 +1173,6 @@
     if (!state.previewOpen || !els.previewStream.getAttribute("src")) {
       return;
     }
-    state.previewConnected = false;
     els.previewStream.classList.add("hidden");
     els.previewPlaceholder.textContent =
       "Camera stream disconnected. Toggle preview off and on to reconnect.";

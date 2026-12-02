@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Optional, Sequence
+from types import MappingProxyType
+from typing import Callable, Mapping, Optional, Sequence
 
 from src.config.schema import BindingRule, GestureConfig
 from src.core.types import AXIS_GESTURES
@@ -19,6 +20,7 @@ from src.gestures.pose import (
     PoseWheelGesture,
 )
 from src.gestures.poses import normalize_fingers
+
 
 @dataclass(frozen=True, slots=True)
 class GestureBuildOptions:
@@ -59,6 +61,15 @@ class GestureRegistry:
         self._event_to_key: dict[str, str] = {}
         if register_defaults:
             self._register_defaults()
+
+    @property
+    def specs(self) -> Mapping[str, GestureSpec]:
+        """Read-only mapping of registered gesture specs keyed by spec name."""
+        return MappingProxyType(self._specs)
+
+    def spec_key_for_event(self, event_name: str) -> Optional[str]:
+        """Returns the registered spec key associated with a discrete gesture event."""
+        return self._event_to_key.get(event_name)
 
     def register(
         self,
@@ -184,6 +195,7 @@ class GestureRegistry:
         """Deduplicates and instantiates isolated recognizers required by binding rules."""
         cfg = gesture_cfg or GestureConfig()
         required: list[tuple[str, tuple[str, ...], GestureBuildOptions]] = []
+        seen: set[tuple[str, tuple[str, ...], GestureBuildOptions]] = set()
 
         for hand_label, rules in bindings.items():
             for rule in rules:
@@ -207,7 +219,8 @@ class GestureRegistry:
                     else GestureBuildOptions()
                 )
                 entry = (spec_key, fingers, opts)
-                if entry not in required:
+                if entry not in seen:
+                    seen.add(entry)
                     required.append(entry)
 
         return [

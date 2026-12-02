@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any, Optional
 
 from src.actions.base import AxisAction, BaseAction
 from src.actions.registry import create_actions
 from src.config.schema import AppConfig, BindingRule, GestureConfig
-from src.config.writer import fingers_to_mask
+from src.config.writer import HAND_ORDER, fingers_to_mask, ordered_hands
 from src.core.types import AXIS_GESTURES, FINGER_NAMES
 from src.gestures.registry import GestureRegistry
-
-_VALID_HANDS: tuple[str, ...] = ("Right", "Left", "Any")
 
 # Ordered to match the 5-element binary finger bitmask [thumb..pinky].
 _FINGER_ITEMS: list[dict[str, str]] = [
@@ -159,12 +158,11 @@ def _movement_meta_for_spec(
 def _build_gestures_catalog(gesture_cfg: GestureConfig) -> list[dict[str, Any]]:
     """Introspects axis and discrete gesture definitions from GestureRegistry."""
     registry = GestureRegistry()
-    specs = registry._specs
-    event_to_spec = registry._event_to_key
+    specs = registry.specs
 
     gestures: list[dict[str, Any]] = []
     for axis_name, (pos_event, neg_event) in AXIS_GESTURES.items():
-        spec_key = event_to_spec.get(pos_event)
+        spec_key = registry.spec_key_for_event(pos_event)
         spec = specs.get(spec_key) if spec_key else None
         default_mask = (
             fingers_to_mask(spec.default_fingers) if spec else [0, 1, 0, 0, 0]
@@ -220,13 +218,9 @@ def serialize_bindings(
 ) -> list[dict[str, Any]]:
     """Flattens per-hand BindingRule mappings into ordered JSON-serializable entries."""
     gestures_by_name = {g["name"]: g for g in catalog["gestures"]}
-    priority = [hand for hand in _VALID_HANDS if bindings.get(hand)]
-    others = sorted(
-        hand for hand, rules in bindings.items() if hand not in _VALID_HANDS and rules
-    )
 
     serialized: list[dict[str, Any]] = []
-    for hand in [*priority, *others]:
+    for hand in ordered_hands(bindings):
         for rule in bindings[hand]:
             if rule.fingers is not None:
                 mask = fingers_to_mask(rule.fingers)
@@ -277,7 +271,7 @@ def validate_and_parse_bindings_payload(
         action = item.get("action")
         raw_fingers = item.get("fingers")
 
-        if hand not in _VALID_HANDS:
+        if hand not in HAND_ORDER:
             errors.append(
                 f"{prefix}: invalid hand '{hand}' (expected Right, Left, or Any)."
             )
@@ -346,7 +340,7 @@ def validate_and_parse_bindings_payload(
             val = float(raw_threshold)
             min_t = float(movement_meta["min_threshold"])
             max_t = float(movement_meta["max_threshold"])
-            if val < (min_t - 1e-6) or val > (max_t + 1e-6):
+            if not math.isfinite(val) or val < (min_t - 1e-6) or val > (max_t + 1e-6):
                 errors.append(
                     f"{prefix}: 'threshold' ({val}) must be between {min_t} and {max_t}."
                 )

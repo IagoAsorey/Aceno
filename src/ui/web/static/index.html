@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <div id="app-shell" class="app-shell">
+  <div class="app-shell">
     <!-- Top bar: brand identity, short description, and active config path -->
     <header class="topbar">
       <div class="brand">
@@ -26,13 +26,13 @@
     <div id="global-errors" class="alert alert-danger hidden" role="alert"></div>
 
     <!-- Fixed workspace grid: bindings board on the left, sticky controls + camera preview column on the right -->
-    <div id="workspace-layout" class="workspace-layout">
+    <div class="workspace-layout">
       <main id="bindings-list" class="bindings-board" aria-live="polite"></main>
 
-      <aside id="preview-column" class="preview-column" aria-label="Controls and live camera preview">
+      <aside class="preview-column" aria-label="Controls and live camera preview">
         <section class="save-bar" aria-label="Configuration changes">
           <span id="dirty-badge" class="status-pill is-clean">Saved</span>
-          <div id="dirty-actions" class="save-bar-actions">
+          <div class="save-bar-actions">
             <button id="discard-btn" class="btn btn-ghost save-bar-btn" type="button" disabled>Discard</button>
             <button id="save-btn" class="btn btn-primary save-bar-btn" type="button" disabled>Save</button>
           </div>

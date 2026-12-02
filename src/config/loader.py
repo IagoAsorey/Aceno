@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 import tomllib
 from typing import Any, Optional
@@ -60,6 +61,7 @@ def _parse_bindings(raw_bindings: dict[str, Any]) -> dict[str, list[BindingRule]
                 if (
                     isinstance(raw_threshold, bool)
                     or not isinstance(raw_threshold, (int, float))
+                    or not math.isfinite(float(raw_threshold))
                     or float(raw_threshold) <= 0
                 ):
                     raise ValueError(

@@ -15,7 +15,7 @@ from src.core.types import FINGER_NAMES
 
 _BINDING_HEADER_RE = re.compile(r"^\s*\[\[bindings\.[^\]]+\]\]\s*(?:#.*)?$")
 _SECTION_HEADER_RE = re.compile(r"^\s*\[[^\]]+\]\s*(?:#.*)?$")
-_HAND_ORDER = ("Right", "Left", "Any")
+HAND_ORDER: tuple[str, ...] = ("Right", "Left", "Any")
 
 
 def fingers_to_mask(fingers: tuple[str, ...]) -> list[int]:
@@ -24,11 +24,11 @@ def fingers_to_mask(fingers: tuple[str, ...]) -> list[int]:
     return [1 if name in active else 0 for name in FINGER_NAMES]
 
 
-def _ordered_hands(bindings: dict[str, list[BindingRule]]) -> list[str]:
-    """Returns hand keys ordered consistently: Right, Left, Any, then sorted others."""
-    priority = [hand for hand in _HAND_ORDER if bindings.get(hand)]
+def ordered_hands(bindings: dict[str, list[BindingRule]]) -> list[str]:
+    """Returns non-empty hand keys ordered consistently: Right, Left, Any, then sorted others."""
+    priority = [hand for hand in HAND_ORDER if bindings.get(hand)]
     others = sorted(
-        hand for hand, rules in bindings.items() if hand not in _HAND_ORDER and rules
+        hand for hand, rules in bindings.items() if hand not in HAND_ORDER and rules
     )
     return [*priority, *others]
 
@@ -36,7 +36,7 @@ def _ordered_hands(bindings: dict[str, list[BindingRule]]) -> list[str]:
 def format_bindings_toml(bindings: dict[str, list[BindingRule]]) -> str:
     """Formats binding rules into human-readable [[bindings.<Hand>]] TOML blocks."""
     blocks: list[str] = []
-    for hand in _ordered_hands(bindings):
+    for hand in ordered_hands(bindings):
         for rule in bindings[hand]:
             lines = [
                 f"[[bindings.{hand}]]",

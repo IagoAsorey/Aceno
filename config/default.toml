@@ -89,14 +89,13 @@ brightness_step = 10
 gesture = "pinch_wheel"
 fingers = [1, 1, 1, 0, 0]
 action = "volume"
-threshold = 0.12
-step = 20
+threshold = 0.18
 
 [[bindings.Left]]
 gesture = "pose_swipe_horizontal"
 fingers = [0, 1, 1, 1, 1]
 action = "media_track"
-threshold = 0.07
+threshold = 0.05
 
 [[bindings.Any]]
 gesture = "pinch_swipe_horizontal"

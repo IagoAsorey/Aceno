@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import sys
+import threading
 import time
 from typing import Callable, Optional, Sequence
 
@@ -71,6 +72,7 @@ class GestureEngine:
         self._last_reload_check_ts: Optional[float] = None
         self._config_mtime_ns: Optional[int] = self._read_config_mtime_ns()
         self._step_action_cache: dict[tuple[str, int], AxisAction] = {}
+        self._state_lock = threading.RLock()
         self._missing_frames: dict[str, int] = {"Right": 0, "Left": 0}
         self._last_hand_seen_ts: Optional[float] = None
         self.is_idle: bool = False
@@ -115,27 +117,28 @@ class GestureEngine:
 
     def switch_profile(self, profile_name: Optional[str] = None) -> str:
         """Switches to the given profile name or cycles to the next configured profile."""
-        names = list(self.profiles.keys())
-        if profile_name is not None:
-            if profile_name not in self.profiles:
-                raise ValueError(
-                    f"Unknown profile '{profile_name}'. Available: {names}"
-                )
-            target = profile_name
-        else:
-            idx = names.index(self.active_profile)
-            target = names[(idx + 1) % len(names)]
+        with self._state_lock:
+            names = list(self.profiles.keys())
+            if profile_name is not None:
+                if profile_name not in self.profiles:
+                    raise ValueError(
+                        f"Unknown profile '{profile_name}'. Available: {names}"
+                    )
+                target = profile_name
+            else:
+                idx = names.index(self.active_profile)
+                target = names[(idx + 1) % len(names)]
 
-        self.active_profile = target
-        new_bindings = self.profiles[target]
-        self.router.bindings = {
-            hand: list(rules) for hand, rules in new_bindings.items()
-        }
-        self.gestures = self._gesture_registry.build_for_bindings(
-            self.router.bindings, self._gesture_cfg
-        )
-        self._missing_frames = {"Right": 0, "Left": 0}
-        return f"PROFILE: {self.active_profile.upper()}"
+            self.active_profile = target
+            new_bindings = self.profiles[target]
+            self.router.bindings = {
+                hand: list(rules) for hand, rules in new_bindings.items()
+            }
+            self.gestures = self._gesture_registry.build_for_bindings(
+                self.router.bindings, self._gesture_cfg
+            )
+            self._missing_frames = {"Right": 0, "Left": 0}
+            return f"PROFILE: {self.active_profile.upper()}"
 
     def _read_config_mtime_ns(self) -> Optional[int]:
         """Returns the current nanosecond mtime of the watched config file, if available."""
@@ -148,18 +151,19 @@ class GestureEngine:
 
     def reload_bindings(self, new_bindings: dict[str, list[BindingRule]]) -> None:
         """Applies updated default bindings and rebuilds recognizers when default profile is active."""
-        copied = {hand: list(rules) for hand, rules in new_bindings.items()}
-        self.profiles["default"] = copied
-        self._step_action_cache.clear()
-        # Refresh mtime snapshot so direct callbacks (e.g. --web-ui) do not trigger a redundant disk reload.
-        self._config_mtime_ns = self._read_config_mtime_ns()
-        if self.active_profile != "default":
-            return
-        self.router.bindings = {hand: list(rules) for hand, rules in copied.items()}
-        self.gestures = self._gesture_registry.build_for_bindings(
-            self.router.bindings, self._gesture_cfg
-        )
-        self._missing_frames = {"Right": 0, "Left": 0}
+        with self._state_lock:
+            copied = {hand: list(rules) for hand, rules in new_bindings.items()}
+            self.profiles["default"] = copied
+            self._step_action_cache.clear()
+            # Refresh mtime snapshot so direct callbacks (e.g. --web-ui) do not trigger a redundant disk reload.
+            self._config_mtime_ns = self._read_config_mtime_ns()
+            if self.active_profile != "default":
+                return
+            self.router.bindings = {hand: list(rules) for hand, rules in copied.items()}
+            self.gestures = self._gesture_registry.build_for_bindings(
+                self.router.bindings, self._gesture_cfg
+            )
+            self._missing_frames = {"Right": 0, "Left": 0}
 
     def _maybe_reload_config(self, now: float) -> None:
         """Reloads bindings from disk if the config file modification timestamp changed."""
@@ -186,65 +190,66 @@ class GestureEngine:
 
     def process_hands(self, hands: list[HandData]) -> tuple[set[str], list[str]]:
         """Runs landmark post-processing, evaluates gestures, and dispatches routed actions."""
-        processed_hands = self.landmark_pipeline.process(hands)
-        hands[:] = processed_hands
-        active_hands: set[str] = set()
-        triggered_labels: list[str] = []
-        present_labels = {hand.label for hand in processed_hands}
+        with self._state_lock:
+            processed_hands = self.landmark_pipeline.process(hands)
+            hands[:] = processed_hands
+            active_hands: set[str] = set()
+            triggered_labels: list[str] = []
+            present_labels = {hand.label for hand in processed_hands}
 
-        for hand in processed_hands:
-            for gesture in list(self.gestures):
-                is_active, event = gesture.update(hand)
-                if is_active:
-                    active_hands.add(hand.label)
-                if event is None:
-                    continue
+            for hand in processed_hands:
+                for gesture in self.gestures:
+                    is_active, event = gesture.update(hand)
+                    if is_active:
+                        active_hands.add(hand.label)
+                    if event is None:
+                        continue
 
-                resolved = self.router.resolve_rule(event)
-                if resolved is None:
-                    continue
+                    resolved = self.router.resolve_rule(event)
+                    if resolved is None:
+                        continue
 
-                rule, direction = resolved
-                action_name = rule.action
-                if self.paused and action_name != "toggle_pause":
-                    continue
+                    rule, direction = resolved
+                    action_name = rule.action
+                    if self.paused and action_name != "toggle_pause":
+                        continue
 
-                action = self.actions.get(action_name)
-                if action is None:
-                    continue
+                    action = self.actions.get(action_name)
+                    if action is None:
+                        continue
 
-                if isinstance(action, AxisAction):
-                    if rule.step is not None and action.step_spec is not None:
-                        cache_key = (action_name, rule.step)
-                        step_action = self._step_action_cache.get(cache_key)
-                        if step_action is None:
-                            step_action = action.with_step(rule.step)
-                            self._step_action_cache[cache_key] = step_action
-                        action = step_action
-                    target_action = action.for_direction(
-                        True if direction is None else direction
-                    )
+                    if isinstance(action, AxisAction):
+                        if rule.step is not None and action.step_spec is not None:
+                            cache_key = (action_name, rule.step)
+                            step_action = self._step_action_cache.get(cache_key)
+                            if step_action is None:
+                                step_action = action.with_step(rule.step)
+                                self._step_action_cache[cache_key] = step_action
+                            action = step_action
+                        target_action = action.for_direction(
+                            True if direction is None else direction
+                        )
+                    else:
+                        target_action = action
+
+                    action_text = target_action.execute()
+                    triggered_labels.append(action_text)
+                    if fb := self.feedback.get(hand.label):
+                        fb.text = action_text
+                        fb.color = target_action.color
+                        fb.timestamp = self._clock()
+
+            for label in ("Right", "Left"):
+                if label in present_labels:
+                    self._missing_frames[label] = 0
                 else:
-                    target_action = action
+                    self._missing_frames[label] += 1
+                    if self._missing_frames[label] > self.hand_missing_grace_frames:
+                        for gesture in self.gestures:
+                            gesture.reset(label)
+                        self.landmark_pipeline.reset(label)
 
-                action_text = target_action.execute()
-                triggered_labels.append(action_text)
-                if fb := self.feedback.get(hand.label):
-                    fb.text = action_text
-                    fb.color = target_action.color
-                    fb.timestamp = self._clock()
-
-        for label in ("Right", "Left"):
-            if label in present_labels:
-                self._missing_frames[label] = 0
-            else:
-                self._missing_frames[label] += 1
-                if self._missing_frames[label] > self.hand_missing_grace_frames:
-                    for gesture in self.gestures:
-                        gesture.reset(label)
-                    self.landmark_pipeline.reset(label)
-
-        return active_hands, triggered_labels
+            return active_hands, triggered_labels
 
     def step(self) -> bool:
         """Executes one full pipeline iteration. Returns False when the loop should stop."""

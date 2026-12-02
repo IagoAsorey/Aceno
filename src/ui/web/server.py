@@ -26,12 +26,22 @@ from src.ui.web.stream import VideoStreamHub
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
+_STATIC_ROUTES: dict[str, tuple[str, str]] = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/styles.css": ("styles.css", "text/css; charset=utf-8"),
+    "/app.js": ("app.js", "application/javascript; charset=utf-8"),
+}
+
 
 class _WebUIServer(ThreadingHTTPServer):
     """Multi-threaded HTTP server configured with daemon worker threads for long-lived streams."""
 
     allow_reuse_address = True
     daemon_threads = True
+
+    def __init__(self, server_address, RequestHandlerClass) -> None:
+        self.save_lock = threading.Lock()
+        super().__init__(server_address, RequestHandlerClass)
 
 
 class _ConfigUIHandler(BaseHTTPRequestHandler):
@@ -127,9 +137,7 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
                     "Content-Type: image/jpeg\r\n"
                     f"Content-Length: {len(jpeg_bytes)}\r\n\r\n"
                 ).encode("ascii")
-                self.wfile.write(header)
-                self.wfile.write(jpeg_bytes)
-                self.wfile.write(b"\r\n")
+                self.wfile.write(header + jpeg_bytes + b"\r\n")
                 self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
             return
@@ -137,12 +145,9 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         """Handles static assets, /api/state queries, and the /api/video MJPEG stream."""
         route = urlparse(self.path).path
-        if route == "/":
-            self._serve_static("index.html", "text/html; charset=utf-8")
-        elif route == "/styles.css":
-            self._serve_static("styles.css", "text/css; charset=utf-8")
-        elif route == "/app.js":
-            self._serve_static("app.js", "application/javascript; charset=utf-8")
+        if static_asset := _STATIC_ROUTES.get(route):
+            filename, content_type = static_asset
+            self._serve_static(filename, content_type)
         elif route == "/api/video":
             self._serve_mjpeg_stream()
         elif route == "/api/state":
@@ -212,8 +217,16 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
             )
             return
 
-        app_config = load_config(self.config_path)
-        catalog = build_catalog(app_config)
+        try:
+            app_config = load_config(self.config_path)
+            catalog = build_catalog(app_config)
+        except Exception as exc:
+            self._send_json(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                {"ok": False, "errors": [f"Failed to load configuration: {exc}"]},
+            )
+            return
+
         parsed_bindings, errors = validate_and_parse_bindings_payload(
             payload["bindings"], catalog
         )
@@ -225,9 +238,16 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
             return
 
         try:
-            save_bindings(parsed_bindings, self.config_path)
-            if self.on_save is not None:
-                self.on_save(parsed_bindings)
+            save_lock = getattr(self.server, "save_lock", None)
+            if save_lock is not None:
+                with save_lock:
+                    save_bindings(parsed_bindings, self.config_path)
+                    if self.on_save is not None:
+                        self.on_save(parsed_bindings)
+            else:
+                save_bindings(parsed_bindings, self.config_path)
+                if self.on_save is not None:
+                    self.on_save(parsed_bindings)
         except Exception as exc:
             self._send_json(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
@@ -287,11 +307,11 @@ def start_config_ui_background(
     url = f"http://{host}:{actual_port}"
     thread = threading.Thread(
         target=server.serve_forever,
-        name="GestureConfigWebUI",
+        name="AcenoWebUI",
         daemon=True,
     )
     thread.start()
-    print(f"Config Web UI available at {url}")
+    print(f"Aceno Web UI available at {url}")
     if open_browser:
         webbrowser.open(url)
     return server, thread
@@ -307,13 +327,13 @@ def run_config_ui(
     server = create_web_server(config_path=config_path, host=host, port=port)
     actual_port = server.server_address[1]
     url = f"http://{host}:{actual_port}"
-    print(f"Config Web UI running at {url} (editing {config_path}). Press Ctrl+C to stop.")
+    print(f"Aceno Web UI running at {url} (editing {config_path}). Press Ctrl+C to stop.")
     if open_browser:
         webbrowser.open(url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nConfig Web UI stopped.")
+        print("\nAceno Web UI stopped.")
     finally:
         server.shutdown()
         server.server_close()

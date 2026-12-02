@@ -1,4 +1,4 @@
-"""Entry point for the Gesture System Control application."""
+"""Entry point for the Aceno hand gesture control application."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from src.core.engine import build_engine
 def parse_args() -> argparse.Namespace:
     """Parses command-line arguments."""
     parser = argparse.ArgumentParser(
-        description="Real-time hand gesture control for system volume, brightness, and media."
+        description="Aceno — Real-time hand gesture control for system volume, brightness, and media."
     )
     preview_group = parser.add_mutually_exclusive_group()
     preview_group.add_argument(
@@ -113,7 +113,7 @@ def main() -> None:
         mode_str = "with preview window (press ESC or 'q' to exit)"
     else:
         mode_str = "in headless background mode"
-    print(f"Gesture System Control started {mode_str}.")
+    print(f"Aceno started {mode_str}.")
 
     web_server = None
     video_hub = None
