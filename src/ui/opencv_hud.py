@@ -28,6 +28,50 @@ HAND_CONNECTIONS: tuple[tuple[int, int], ...] = (
     (5, 9), (9, 13), (13, 17),
 )
 
+_FINGERTIP_INDICES: frozenset[int] = frozenset((4, 8, 12, 16, 20))
+
+# Aceno brand hand colors in BGR: (idle_bone_bgr, accent_bgr)
+_HAND_PALETTE_BGR: dict[str, tuple[tuple[int, int, int], tuple[int, int, int]]] = {
+    "Left": ((138, 130, 215), (94, 82, 240)),      # Crimson (#F0525E)
+    "Right": ((230, 175, 135), (255, 140, 74)),    # Cobalt (#4A8CFF)
+}
+_DEFAULT_HAND_COLORS_BGR: tuple[tuple[int, int, int], tuple[int, int, int]] = (
+    (235, 150, 175),
+    (246, 92, 139),                                # Violet (#8B5CF6)
+)
+_HUD_TEXT_LIGHT_BGR: tuple[int, int, int] = (249, 243, 241)   # #F1F3F9
+_HUD_TEXT_SHADOW_BGR: tuple[int, int, int] = (21, 16, 14)     # #0E1015
+
+
+def _draw_outlined_text(
+    frame: np.ndarray,
+    text: str,
+    org: tuple[int, int],
+    color: tuple[int, int, int],
+    font_scale: float = 0.55,
+) -> None:
+    """Draws anti-aliased HUD text with a subtle dark outline for webcam contrast."""
+    cv2.putText(
+        frame,
+        text,
+        org,
+        cv2.FONT_HERSHEY_SIMPLEX,
+        font_scale,
+        _HUD_TEXT_SHADOW_BGR,
+        4,
+        cv2.LINE_AA,
+    )
+    cv2.putText(
+        frame,
+        text,
+        org,
+        cv2.FONT_HERSHEY_SIMPLEX,
+        font_scale,
+        color,
+        2,
+        cv2.LINE_AA,
+    )
+
 
 def render_annotated_frame(
     snapshot: FrameSnapshot, now: Optional[float] = None
@@ -39,7 +83,9 @@ def render_annotated_frame(
 
     # 1. Draw skeletal landmarks on the unflipped frame so coordinates match 1:1
     for hand in snapshot.hands:
-        OpenCVVisualizer._draw_hand_skeleton(frame, hand)
+        OpenCVVisualizer._draw_hand_skeleton(
+            frame, hand, is_active=(hand.label in snapshot.active_hands)
+        )
 
     # 2. Flip the frame horizontally for a natural mirror preview
     frame = cv2.flip(frame, 1)
@@ -51,19 +97,14 @@ def render_annotated_frame(
         wrist_px_x = int((1.0 - hand.landmarks[0].x) * frame_w)
         wrist_px_y = int(hand.landmarks[0].y * frame_h)
         is_active = hand.label in snapshot.active_hands
-        status_color = (0, 255, 0) if is_active else (200, 200, 200)
+        idle_color, accent_color = _HAND_PALETTE_BGR.get(
+            hand.label, _DEFAULT_HAND_COLORS_BGR
+        )
+        status_color = accent_color if is_active else idle_color
 
         base_x = max(10, wrist_px_x - 60)
         base_y = min(frame_h - 35, wrist_px_y + 25)
-        cv2.putText(
-            frame,
-            hand.label,
-            (base_x, base_y),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.55,
-            status_color,
-            2,
-        )
+        _draw_outlined_text(frame, hand.label, (base_x, base_y), status_color)
 
         feedback = snapshot.feedback.get(hand.label)
         if (
@@ -71,14 +112,11 @@ def render_annotated_frame(
             and feedback.text
             and (current_time - feedback.timestamp) <= snapshot.hud_feedback_duration_sec
         ):
-            cv2.putText(
+            _draw_outlined_text(
                 frame,
                 feedback.text,
                 (base_x, min(frame_h - 10, base_y + 22)),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.55,
-                feedback.color,
-                2,
+                _HUD_TEXT_LIGHT_BGR,
             )
 
     return frame
@@ -97,22 +135,37 @@ class OpenCVVisualizer(BaseVisualizer):
         self.window_name = cfg.window_name if window_name is None else window_name
 
     @staticmethod
-    def _draw_hand_skeleton(frame: np.ndarray, hand: HandData) -> None:
+    def _draw_hand_skeleton(
+        frame: np.ndarray, hand: HandData, *, is_active: bool = False
+    ) -> None:
         """Draws skeletal connections and landmark keypoints onto an unflipped BGR frame."""
         frame_h, frame_w, _ = frame.shape
+        idle_color, accent_color = _HAND_PALETTE_BGR.get(
+            hand.label, _DEFAULT_HAND_COLORS_BGR
+        )
+        bone_color = accent_color if is_active else idle_color
+
         points: list[tuple[int, int]] = [
             (int(lm.x * frame_w), int(lm.y * frame_h)) for lm in hand.landmarks
         ]
 
         for start_idx, end_idx in HAND_CONNECTIONS:
             if start_idx < len(points) and end_idx < len(points):
-                cv2.line(frame, points[start_idx], points[end_idx], (200, 200, 200), 2)
+                cv2.line(
+                    frame,
+                    points[start_idx],
+                    points[end_idx],
+                    bone_color,
+                    2,
+                    cv2.LINE_AA,
+                )
 
         for idx, pt in enumerate(points):
-            is_tip = idx in (4, 8, 12, 16, 20)
-            color = (0, 200, 255) if is_tip else (255, 120, 60)
-            radius = 5 if is_tip else 3
-            cv2.circle(frame, pt, radius, color, -1)
+            if idx in _FINGERTIP_INDICES:
+                cv2.circle(frame, pt, 6, accent_color, -1, cv2.LINE_AA)
+                cv2.circle(frame, pt, 2, _HUD_TEXT_LIGHT_BGR, -1, cv2.LINE_AA)
+            else:
+                cv2.circle(frame, pt, 3, accent_color, -1, cv2.LINE_AA)
 
     def render(self, snapshot: FrameSnapshot) -> bool:
         """Draws hand skeletons and HUD indicators onto the frame and updates the window."""

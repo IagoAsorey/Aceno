@@ -20,8 +20,6 @@
   --accent: #8b5cf6;
   --accent-solid: #7c3aed;
   --accent-fg: #ffffff;
-  --ok: #2dd4a0;
-  --warn: #f5b83d;
   --danger: #ff3b30;
   --card-tint-pct: 8%;
   --column-tint-pct: 5%;
@@ -54,8 +52,6 @@
     --accent: #7c3aed;
     --accent-solid: #7c3aed;
     --accent-fg: #ffffff;
-    --ok: #0d9468;
-    --warn: #c97a00;
     --danger: #c81e1e;
     --card-tint-pct: 5%;
     --column-tint-pct: 3%;
@@ -99,6 +95,11 @@ body {
    ========================================================================== */
 
 .topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
   padding: 18px 20px;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -111,9 +112,15 @@ body {
 
 .brand h1 {
   margin: 0;
-  font-size: 1.25rem;
+  font-size: 1.3rem;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
+}
+
+.brand-description {
+  margin: 4px 0 0;
+  font-size: 0.88rem;
+  color: var(--muted);
 }
 
 .subtitle {
@@ -121,6 +128,11 @@ body {
   font-size: 0.85rem;
   color: var(--muted);
   word-break: break-word;
+}
+
+.config-meta {
+  margin: 0;
+  flex-shrink: 0;
 }
 
 .subtitle code {
@@ -149,15 +161,15 @@ body {
 }
 
 .status-pill.is-clean {
-  color: var(--ok);
-  background: color-mix(in srgb, var(--ok) 14%, transparent);
-  border-color: color-mix(in srgb, var(--ok) 34%, transparent);
+  color: var(--muted);
+  background: var(--pill-bg);
+  border-color: var(--border);
 }
 
 .status-pill.is-dirty {
-  color: var(--warn);
-  background: color-mix(in srgb, var(--warn) 15%, transparent);
-  border-color: color-mix(in srgb, var(--warn) 38%, transparent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 36%, transparent);
 }
 
 /* ==========================================================================
@@ -418,8 +430,8 @@ body {
 }
 
 .preview-accordion.is-open .preview-toggle-state {
-  color: var(--ok);
-  background: color-mix(in srgb, var(--ok) 16%, transparent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
 .preview-chevron {
@@ -445,8 +457,8 @@ body {
 
 .preview-accordion.is-open .preview-dot,
 .preview-dot.is-live {
-  background: var(--ok);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 24%, transparent);
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 26%, transparent);
 }
 
 .preview-collapse {
@@ -826,13 +838,13 @@ body.is-dragging-card * {
 }
 
 .kind-badge.is-axis {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
+  background: color-mix(in srgb, var(--card-accent, var(--accent)) 16%, transparent);
+  color: var(--card-accent, var(--accent));
 }
 
 .kind-badge.is-single {
-  background: color-mix(in srgb, var(--ok) 16%, transparent);
-  color: var(--ok);
+  background: var(--pill-bg);
+  color: var(--muted);
 }
 
 .card-fields {
@@ -884,9 +896,9 @@ body.is-dragging-card * {
 }
 
 .invert-btn.is-active {
-  background: color-mix(in srgb, var(--warn) 16%, transparent);
-  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
-  color: var(--warn);
+  background: color-mix(in srgb, var(--card-accent, var(--accent)) 16%, transparent);
+  border-color: color-mix(in srgb, var(--card-accent, var(--accent)) 45%, transparent);
+  color: var(--card-accent, var(--accent));
 }
 
 .invert-btn[data-tooltip]::after {
@@ -1098,8 +1110,8 @@ body.is-dragging-card * {
 }
 
 .toast.is-ok {
-  border-color: color-mix(in srgb, var(--ok) 55%, transparent);
-  color: var(--ok);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--text);
 }
 
 .toast.is-error {
