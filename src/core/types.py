@@ -19,34 +19,6 @@ AXIS_GESTURES: dict[str, tuple[str, str]] = {
 }
 
 
-def normalize_fingers(fingers: Any) -> tuple[str, ...]:
-    """Validates and normalizes finger configuration into a canonical tuple.
-
-    Supports:
-      - Binary arrays/lists, e.g. [1, 1, 0, 0, 0] (thumb, index, middle, ring, pinky).
-      - Sequence of names, e.g. ("thumb", "index") or ["thumb", "middle"].
-    """
-    if (
-        isinstance(fingers, (list, tuple))
-        and fingers
-        and all(isinstance(x, (int, bool)) for x in fingers)
-    ):
-        if len(fingers) != 5:
-            raise ValueError(
-                f"Binary finger array must have exactly 5 elements [thumb, index, middle, ring, pinky], got {fingers}"
-            )
-        return tuple(name for name, active in zip(FINGER_NAMES, fingers) if active)
-
-    cleaned = {str(f).strip().lower() for f in fingers}
-    unknown = cleaned - set(FINGER_NAMES)
-    if unknown:
-        raise ValueError(
-            f"Unknown finger name(s): {sorted(unknown)}. "
-            f"Valid fingers are: {list(FINGER_NAMES)}"
-        )
-    return tuple(f for f in FINGER_NAMES if f in cleaned)
-
-
 @dataclass(frozen=True, slots=True)
 class Landmark:
     """Normalized 3D hand landmark coordinate."""
@@ -62,7 +34,6 @@ class HandData:
 
     label: str  # "Right" or "Left"
     landmarks: tuple[Landmark, ...]
-    wrist_y: float = 0.0
     scale: float = 1.0
 
 
@@ -72,7 +43,6 @@ class FrameData:
 
     bgr: Any
     rgb: Any = None
-    timestamp_ms: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,7 +59,6 @@ class ActionFeedback:
     """Visual feedback state for the latest action triggered on a hand."""
 
     text: str = ""
-    color: tuple[int, int, int] = (0, 255, 0)
     timestamp: float = 0.0
 
 

@@ -236,7 +236,6 @@ class GestureEngine:
                     triggered_labels.append(action_text)
                     if fb := self.feedback.get(hand.label):
                         fb.text = action_text
-                        fb.color = target_action.color
                         fb.timestamp = self._clock()
 
             for label in ("Right", "Left"):
@@ -284,7 +283,6 @@ class GestureEngine:
                 feedback={
                     hand_label: ActionFeedback(
                         text=fb.text,
-                        color=fb.color,
                         timestamp=fb.timestamp,
                     )
                     for hand_label, fb in self.feedback.items()

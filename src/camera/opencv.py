@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import sys
-import time
 from typing import Optional
 
 import cv2
@@ -72,7 +71,7 @@ class OpenCVCamera(FrameSource):
         ret, frame = self._cap.read()
         if not ret:
             return None
-        return FrameData(bgr=frame, timestamp_ms=int(time.monotonic() * 1000))
+        return FrameData(bgr=frame)
 
     def close(self) -> None:
         """Releases the OpenCV VideoCapture resource."""

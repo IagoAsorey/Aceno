@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from src.config.schema import BindingRule
-from src.core.types import AXIS_GESTURES, GestureEvent, normalize_fingers
+from src.config.writer import normalize_fingers
+from src.core.types import AXIS_GESTURES, GestureEvent
 
 
 class GestureRouter:

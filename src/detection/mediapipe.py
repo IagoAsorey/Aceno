@@ -85,7 +85,6 @@ class MediaPipeHandDetector(HandDetectorBackend):
                 HandData(
                     label=hand_label,
                     landmarks=landmarks,
-                    wrist_y=landmarks[0].y,
                 )
             )
 

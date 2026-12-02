@@ -1,4 +1,4 @@
-"""Typed configuration schema for Gesture System Control."""
+"""Typed configuration schema for Aceno."""
 
 from __future__ import annotations
 
@@ -31,10 +31,10 @@ class CameraConfig:
 
 @dataclass(slots=True)
 class UIConfig:
-    """Preview window and HUD feedback settings."""
+    """Preview and HUD feedback settings."""
 
     show_preview: bool = True
-    window_name: str = "Gesture System Control"
+    window_name: str = "Aceno"
     hud_feedback_duration_sec: float = 0.4
 
 

@@ -5,7 +5,8 @@ from __future__ import annotations
 import math
 from typing import Any, Sequence
 
-from src.core.types import FINGER_NAMES, normalize_fingers
+from src.config.writer import normalize_fingers
+from src.core.types import FINGER_NAMES
 
 # MediaPipe landmark indices for fingertips and PIP joints
 FINGER_TIPS: dict[str, int] = {

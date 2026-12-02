@@ -112,7 +112,6 @@ class OneEuroLandmarkProcessor(LandmarkProcessor):
                 HandData(
                     label=hand.label,
                     landmarks=smoothed,
-                    wrist_y=smoothed[0].y,
                     scale=hand.scale,
                 )
             )
@@ -163,7 +162,6 @@ class EMALandmarkProcessor(LandmarkProcessor):
                 HandData(
                     label=hand.label,
                     landmarks=smoothed,
-                    wrist_y=smoothed[0].y,
                     scale=hand.scale,
                 )
             )
@@ -203,7 +201,6 @@ class HandScaleLandmarkProcessor(LandmarkProcessor):
                 HandData(
                     label=hand.label,
                     landmarks=hand.landmarks,
-                    wrist_y=hand.wrist_y,
                     scale=scale,
                 )
             )
