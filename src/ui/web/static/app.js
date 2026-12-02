@@ -576,7 +576,6 @@
 
     const card = document.createElement("article");
     card.className = `binding-card is-draggable${ruleErrs.length > 0 ? " has-error" : ""}`;
-    card.dataset.index = String(idx);
     card.dataset.hand = rule.hand;
     card.addEventListener("pointerdown", (ev) => startCardDrag(ev, card, idx));
 
@@ -604,6 +603,7 @@
     const actionHeader = document.createElement("div");
     actionHeader.className = "field-header";
     const actionLabel = document.createElement("label");
+    actionLabel.htmlFor = `action-select-${idx}`;
     actionLabel.textContent = "Action";
     const badge = document.createElement("span");
     badge.className = `kind-badge is-${kind}`;
@@ -611,6 +611,7 @@
     actionHeader.append(actionLabel, badge);
 
     const actionSelect = renderActionSelect(rule.action);
+    actionSelect.id = `action-select-${idx}`;
     actionSelect.addEventListener("change", (ev) => {
       rule.action = ev.target.value;
       const nextAction = actionByName(rule.action);
@@ -640,6 +641,7 @@
     const gestureHeader = document.createElement("div");
     gestureHeader.className = "field-header";
     const gestureLabel = document.createElement("label");
+    gestureLabel.htmlFor = `gesture-select-${idx}`;
     gestureLabel.textContent = "Gesture";
     gestureHeader.appendChild(gestureLabel);
 
@@ -668,6 +670,7 @@
     }
 
     const gestureSelect = renderGestureSelect(rule.gesture, kind);
+    gestureSelect.id = `gesture-select-${idx}`;
     gestureSelect.addEventListener("change", (ev) => {
       const prevGesture = gestureByName(rule.gesture);
       rule.gesture = ev.target.value;
@@ -964,6 +967,7 @@
   }
 
   function render() {
+    if (!state.catalog) return;
     const { perRuleErrors, globalErrors } = validateDraft();
     updateHandCounts();
     updateHeaderState(globalErrors);
@@ -998,6 +1002,7 @@
   }
 
   function addBinding(targetHand = null) {
+    if (!state.catalog) return;
     const fallbackHand = state.handFilter === "All" ? "Right" : state.handFilter;
     const defaultHand = targetHand || fallbackHand;
     const defaultAction =
