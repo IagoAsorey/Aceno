@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "gesture-system-control"
+name = "aceno"
 version = "1.0.0"
-description = "Real-time hand gesture control for system volume and display brightness on Linux (Wayland/Omarchy)."
+description = "Real-time webcam hand gesture control for desktop actions with a local Web UI."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.scripts]
-gesture-control = "main:main"
+aceno = "main:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src"]

@@ -113,7 +113,7 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
                 HTTPStatus.NOT_FOUND,
                 {
                     "ok": False,
-                    "error": "Camera preview is only available when running with --web-ui.",
+                    "error": "Camera preview is unavailable in --edit mode. Start Aceno with --ui (or no mode flags).",
                 },
             )
             return

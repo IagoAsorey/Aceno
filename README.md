@@ -1,41 +1,58 @@
-# Gesture System Control
+# Aceno
 
-Control your Linux system volume, display brightness, and media playback using real-time hand gestures via your webcam, powered by **OpenCV** and **MediaPipe Tasks** (`HandLandmarker`).
+Control your desktop system in real time by mapping left, right, and two-hand webcam gestures to actions, powered by **OpenCV** and **MediaPipe Tasks** (`HandLandmarker`), with a zero-dependency local Web UI.
 
 ## Features
 
-- **Symmetric `pinch` & `pose` Gesture Families:** Both pinch grips (`1` = touched, `0` = separated) and extended-finger poses (`1` = extended, `0` = folded) support static triggers, rotary `wheel` control, and 4-way `swipe` control.
-- **External TOML Configuration (`config/default.toml`):** Remap hands, finger bitmasks (`[thumb, index, middle, ring, pinky]`), thresholds, and processing pipelines without editing Python code.
-- **Layered Modular Architecture:** Camera capture, image/landmark processing, hand detection, gesture recognition, routing, OS action backends (`omarchy`), and OpenCV HUD rendering are decoupled behind explicit contracts.
-- **Headless or Preview Mode:** Optional real-time OpenCV visualization window (`--preview` / `--no-preview`) decoupled from detection and OS actions.
+- **Symmetric `pinch` & `pose` Gesture Families:** Both pinch grips (`1` = touched, `0` = separated) and extended-finger poses (`1` = extended, `0` = folded) support static holds, rotary `wheel` control, and directional `swipe` control.
+- **Per-Binding Tuning:** Configure travel/rotation thresholds (`threshold`), axis inversion (`invert`), and gradual action increments (`step`) individually per binding rule.
+- **Local Web UI (`--ui` / `--edit`):**
+  - Interactive SVG hand selector synced with `[thumb, index, middle, ring, pinky]` masks.
+  - Hand-grouped columns (`Left`, `Right`, `Both`) with pointer drag-and-drop across columns and filter tabs.
+  - Adaptive system light/dark theme with hand-coded colors (crimson for left, cobalt for right, violet for both and brand controls).
+  - Sticky control sidebar with an on-demand collapsible MJPEG camera preview rendering hand skeletons and HUD overlays in the same hand colors.
+  - Atomic TOML persistence (`src/config/writer.py`) preserving file comments and hot-reloading active `GestureEngine` bindings immediately on save.
+- **Extensible OS Backends, Custom Actions & Profiles:** Auto-discovered `omarchy` action modules (audio/media, display brightness/nightlight, microphone, Hyprland window controls), user-defined `[actions.custom.<name>]` shell commands, and switchable `[profiles.*]` binding sets.
+- **Layered Modular Pipeline:** Decoupled camera capture, frame/landmark preprocessing (`auto_gamma`, `clahe`, `one_euro`, `hand_scale`), MediaPipe detection, gesture tracking, routing, OS actions, and visualizers with adaptive low-FPS idle throttling.
 
 ## Project Structure
 
 ```text
 Gesture-System-Control/
 ├── config/
-│   └── default.toml            # Centralized TOML settings and gesture bindings
+│   └── default.toml                # Centralized TOML settings, actions, profiles, and bindings
 ├── src/
-│   ├── core/                   # Shared data contracts (types.py) and GestureEngine
-│   ├── config/                 # Typed schema and TOML config loader
-│   ├── camera/                 # FrameSource contract and OpenCVCamera
-│   ├── processing/             # Image frame and landmark post-processing pipelines
-│   ├── detection/              # HandDetectorBackend contract and MediaPipeHandDetector
-│   ├── gestures/               # Pinch & Pose recognizers, movement trackers, GestureRegistry
-│   ├── routing/                # GestureRouter mapping events to action names
-│   ├── actions/                # ActionBackendRegistry and OS backends (backends/omarchy/)
-│   └── ui/                     # BaseVisualizer contract and OpenCVVisualizer HUD
-├── models/                     # Auto-downloaded MediaPipe .task model bundle (gitignored)
-├── main.py                     # CLI entry point
-├── pyproject.toml              # PEP 621 project metadata and dependencies
-└── README.md                   # Project documentation
+│   ├── core/                       # Shared contracts (types.py) and GestureEngine
+│   ├── config/                     # Typed dataclasses (schema.py), loader, and atomic TOML writer
+│   ├── camera/                     # FrameSource contract and OpenCVCamera
+│   ├── processing/                 # Frame preprocessing and landmark smoothing/normalization pipelines
+│   ├── detection/                  # HandDetectorBackend contract and MediaPipeHandDetector
+│   ├── gestures/                   # Pinch & Pose recognizers, movement trackers, GestureRegistry
+│   ├── routing/                    # GestureRouter resolving events to binding rules
+│   ├── actions/
+│   │   ├── base.py                 # BaseAction, AxisAction, CommandAction, CallbackAction
+│   │   ├── registry.py             # Action backend registry and custom command wiring
+│   │   └── backends/
+│   │       └── omarchy/            # Auto-discovered audio, brightness, microphone, and window actions
+│   └── ui/
+│       ├── base.py                 # BaseVisualizer contract
+│       ├── opencv_hud.py           # Hand skeleton/HUD renderer and OpenCVVisualizer
+│       └── web/
+│           ├── catalog.py          # Dynamic action/gesture discovery and payload validation
+│           ├── server.py           # ThreadingHTTPServer serving API endpoints and MJPEG stream
+│           ├── stream.py           # Thread-safe VideoStreamHub and WebStreamVisualizer
+│           └── static/             # Vanilla HTML/CSS/JS frontend (index.html, styles.css, app.js)
+├── models/                         # Auto-downloaded MediaPipe .task model bundle (gitignored)
+├── main.py                         # CLI entry point
+├── pyproject.toml                  # PEP 621 package metadata and dependencies
+└── README.md                       # Project documentation
 ```
 
 ## Requirements
 
-- Linux with Omarchy utilities (`omarchy-audio-output-volume`, `omarchy-brightness-display`, `omarchy-shell`)
 - Python 3.11+
 - Webcam
+- Linux with Omarchy / Hyprland utilities (`omarchy-audio-output-volume`, `omarchy-audio-input-mute`, `omarchy-brightness-display`, `omarchy-toggle-nightlight`, `omarchy-shell`, `omarchy-hyprland-window-pop`, `hyprctl`)
 
 ## Installation
 
@@ -47,23 +64,47 @@ source .venv/bin/activate
 pip install -e .
 ```
 
-*(Note: The official MediaPipe `hand_landmarker.task` model is automatically downloaded into `models/hand_landmarker.task` on first run if not already present).*
+*(Note: The official MediaPipe `hand_landmarker.task` model is automatically downloaded into `models/hand_landmarker.task` on first engine run if not already present).*
 
 ## Usage
 
-- **Development Mode (with real-time camera preview and hand skeleton overlay):**
-  ```bash
-  gesture-control --preview
-  # or: python main.py --preview
-  ```
-  *(Preview is enabled by default in `config/default.toml`. Press `ESC` or `q` inside the window to exit).*
+Aceno runs in one of two mutually exclusive modes:
 
-- **Background / Headless Mode (no GUI window):**
+- **Default Mode (Engine + Web UI with embedded camera preview):**
   ```bash
-  gesture-control --no-preview
+  aceno
+  # or explicitly:
+  aceno --ui
+  # or without installing:
+  python main.py
   ```
 
-- **Select a Different Camera Device or Custom Config:**
+- **Editor-Only Mode (Web UI without starting the camera or MediaPipe):**
   ```bash
-  gesture-control --camera 1 --config path/to/custom.toml
+  aceno --edit
   ```
+
+- **Background Autostart / Additional Options:**
+  ```bash
+  aceno --no-browser --camera 1 --config path/to/custom.toml --port 9000
+  ```
+  - `--no-browser`: Start silently without opening a browser tab automatically (the Web UI stays available on demand at `http://127.0.0.1:8765`).
+  - `--camera <index>`: Override camera device index from configuration.
+  - `--config <path>`: Path to a custom TOML file (inherits unspecified defaults from `config/default.toml`).
+  - `--port <port>`: Local Web UI HTTP port (default: `8765`).
+
+## Configuration (`config/default.toml`)
+
+Bindings map `(hand, gesture, fingers)` rules under `[[bindings.Right]]`, `[[bindings.Left]]`, or `[[bindings.Any]]`:
+
+```toml
+[[bindings.Right]]
+gesture = "pinch_wheel"
+fingers = [1, 1, 1, 0, 0] # [thumb, index, middle, ring, pinky]
+action = "volume"
+threshold = 0.18          # Optional per-binding travel/angle threshold
+step = 10                 # Optional per-binding gradual step increment
+invert = false            # Optional direction inversion for axis actions
+```
+
+Custom shell actions (`[actions.custom.<name>]`) and switchable binding profiles (`[[profiles.<name>.<Hand>]]`) can also be configured directly in TOML.

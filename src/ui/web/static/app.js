@@ -1135,7 +1135,7 @@
 
       if (!state.previewAvailable) {
         els.previewToggleBtn.disabled = true;
-        els.previewToggleBtn.title = "Start with --web-ui to enable live camera preview";
+        els.previewToggleBtn.title = "Camera preview is unavailable in --edit mode (start Aceno with --ui)";
         els.previewToggleState.textContent = "Unavailable";
         setPreviewOpen(false, { persist: false, immediate: true });
       } else {
