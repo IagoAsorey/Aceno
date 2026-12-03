@@ -179,6 +179,7 @@ def fake_cv2_numpy(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         or (state.imencode_ok, FakeImage(tag="jpeg"))
     )
     fake_cv2.VideoWriter_fourcc = lambda *chars: sum(ord(c) << (8 * i) for i, c in enumerate(chars))
+    fake_cv2.VideoCapture = None
 
     fake_np = types.ModuleType("numpy")
     fake_np.uint8 = int
