@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from dataclasses import fields
 import math
 from pathlib import Path
 import tomllib
-from typing import Any, Optional
+from typing import Any, Callable, Optional, TypeVar
 
 from src.config.schema import (
     BASE_DIR,
     DEFAULT_CONFIG_PATH,
+    VALID_CAMERA_BACKENDS,
     ActionConfig,
     AppConfig,
     BindingRule,
@@ -20,7 +22,9 @@ from src.config.schema import (
     ProcessingConfig,
     UIConfig,
 )
-from src.core.types import normalize_fingers
+from src.config.writer import normalize_fingers
+
+_SectionT = TypeVar("_SectionT")
 
 
 def _resolve_model_path(raw_path: str | Path) -> Path:
@@ -29,7 +33,7 @@ def _resolve_model_path(raw_path: str | Path) -> Path:
     return path if path.is_absolute() else BASE_DIR / path
 
 
-def _parse_bindings(raw_bindings: dict[str, Any]) -> dict[str, list[BindingRule]]:
+def parse_bindings(raw_bindings: dict[str, Any]) -> dict[str, list[BindingRule]]:
     """Validates and normalizes per-hand gesture binding rules from TOML data."""
     if not isinstance(raw_bindings, dict):
         raise ValueError("'bindings' section must be a table mapping hand labels to rule lists.")
@@ -117,24 +121,9 @@ def _parse_custom_actions(raw_custom: Any) -> dict[str, CustomActionSpec]:
                 f"'actions.custom.{name}.command' must be a non-empty list of strings."
             )
         label = str(spec.get("label", "")).strip()
-        raw_color = spec.get("color")
-        if raw_color is not None:
-            if (
-                not isinstance(raw_color, list)
-                or len(raw_color) != 3
-                or not all(isinstance(c, int) for c in raw_color)
-            ):
-                raise ValueError(
-                    f"'actions.custom.{name}.color' must be a 3-int BGR list [B, G, R]."
-                )
-            color = (int(raw_color[0]), int(raw_color[1]), int(raw_color[2]))
-        else:
-            color = (200, 200, 255)
-
         parsed[str(name)] = CustomActionSpec(
             command=tuple(raw_cmd),
             label=label,
-            color=color,
         )
     return parsed
 
@@ -154,7 +143,7 @@ def _parse_profiles(
             raise ValueError(
                 f"'profiles.{profile_name}' must be a table mapping hand labels to rule lists."
             )
-        parsed[str(profile_name)] = _parse_bindings(profile_bindings)
+        parsed[str(profile_name)] = parse_bindings(profile_bindings)
     return parsed
 
 
@@ -189,6 +178,76 @@ def _merge_toml_sections(
     return merged
 
 
+def _load_section(
+    section_cls: type[_SectionT],
+    raw: Any,
+    *,
+    section_name: str,
+    converters: Optional[dict[str, Callable[[Any], Any]]] = None,
+) -> _SectionT:
+    """Populates a configuration dataclass from a TOML table using schema defaults and types."""
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"'{section_name}' section must be a table.")
+
+    defaults = section_cls()
+    custom_converters = converters or {}
+    kwargs: dict[str, Any] = {}
+
+    for field_info in fields(section_cls):
+        name = field_info.name
+        default = getattr(defaults, name)
+        value = raw.get(name, default)
+
+        if converter := custom_converters.get(name):
+            kwargs[name] = converter(value)
+        elif isinstance(default, bool):
+            kwargs[name] = bool(value)
+        elif isinstance(default, int):
+            kwargs[name] = int(value)
+        elif isinstance(default, float):
+            kwargs[name] = float(value)
+        elif isinstance(default, str):
+            kwargs[name] = str(value)
+        elif isinstance(default, tuple):
+            if not isinstance(value, (list, tuple)):
+                raise ValueError(
+                    f"'{section_name}.{name}' must be a list of strings."
+                )
+            kwargs[name] = tuple(str(item) for item in value)
+        else:
+            kwargs[name] = value
+
+    return section_cls(**kwargs)
+
+
+def _validate_config(
+    camera: CameraConfig,
+    ui: UIConfig,
+    detector: DetectorConfig,
+    actions: ActionConfig,
+) -> None:
+    """Validates basic positive bounds on loaded runtime configuration values."""
+    if camera.width <= 0 or camera.height <= 0:
+        raise ValueError("'camera.width' and 'camera.height' must be positive integers.")
+    if camera.fps <= 0 or camera.buffer_size <= 0:
+        raise ValueError("'camera.fps' and 'camera.buffer_size' must be positive integers.")
+    if camera.backend not in VALID_CAMERA_BACKENDS:
+        raise ValueError(
+            f"'camera.backend' must be one of {list(VALID_CAMERA_BACKENDS)}, "
+            f"got '{camera.backend}'."
+        )
+    if ui.hud_feedback_duration_sec < 0:
+        raise ValueError("'ui.hud_feedback_duration_sec' must be >= 0.")
+    if detector.max_num_hands <= 0:
+        raise ValueError("'detector.max_num_hands' must be a positive integer.")
+    if not actions.backend:
+        raise ValueError("'actions.backend' must be a non-empty string.")
+    if actions.volume_step <= 0 or actions.brightness_step <= 0:
+        raise ValueError("'actions.volume_step' and 'actions.brightness_step' must be positive integers.")
+
+
 def load_config(path: Optional[Path | str] = None) -> AppConfig:
     """Loads and validates an AppConfig from a TOML file."""
     config_path = Path(path) if path is not None else DEFAULT_CONFIG_PATH
@@ -206,179 +265,38 @@ def load_config(path: Optional[Path | str] = None) -> AppConfig:
             base_data = tomllib.load(base_fh)
         data = _merge_toml_sections(base_data, data)
 
-    cam_raw = data.get("camera", {})
-    ui_raw = data.get("ui", {})
-    det_raw = data.get("detector", {})
-    proc_raw = data.get("processing", {})
-    gest_raw = data.get("gestures", {})
-    act_raw = data.get("actions", {})
-    bind_raw = data.get("bindings", {})
-    prof_raw = data.get("profiles", {})
+    camera = _load_section(
+        CameraConfig,
+        data.get("camera"),
+        section_name="camera",
+        converters={"backend": lambda v: str(v).strip().lower()},
+    )
+    ui = _load_section(UIConfig, data.get("ui"), section_name="ui")
+    detector = _load_section(
+        DetectorConfig,
+        data.get("detector"),
+        section_name="detector",
+        converters={"model_path": _resolve_model_path},
+    )
+    processing = _load_section(
+        ProcessingConfig, data.get("processing"), section_name="processing"
+    )
+    gestures = _load_section(
+        GestureConfig, data.get("gestures"), section_name="gestures"
+    )
+    actions = _load_section(
+        ActionConfig,
+        data.get("actions"),
+        section_name="actions",
+        converters={
+            "backend": lambda v: str(v).strip().lower(),
+            "custom": _parse_custom_actions,
+        },
+    )
+    _validate_config(camera, ui, detector, actions)
 
-    camera_defaults = CameraConfig()
-    ui_defaults = UIConfig()
-    detector_defaults = DetectorConfig()
-    processing_defaults = ProcessingConfig()
-    gesture_defaults = GestureConfig()
-    action_defaults = ActionConfig()
-
-    camera = CameraConfig(
-        index=int(cam_raw.get("index", camera_defaults.index)),
-        width=int(cam_raw.get("width", camera_defaults.width)),
-        height=int(cam_raw.get("height", camera_defaults.height)),
-        fps=int(cam_raw.get("fps", camera_defaults.fps)),
-        fourcc=str(cam_raw.get("fourcc", camera_defaults.fourcc)),
-        buffer_size=int(cam_raw.get("buffer_size", camera_defaults.buffer_size)),
-        use_v4l2=bool(cam_raw.get("use_v4l2", camera_defaults.use_v4l2)),
-        idle_fps=float(cam_raw.get("idle_fps", camera_defaults.idle_fps)),
-        idle_timeout_sec=float(
-            cam_raw.get("idle_timeout_sec", camera_defaults.idle_timeout_sec)
-        ),
-    )
-    ui = UIConfig(
-        show_preview=bool(ui_raw.get("show_preview", ui_defaults.show_preview)),
-        window_name=str(ui_raw.get("window_name", ui_defaults.window_name)),
-        hud_feedback_duration_sec=float(
-            ui_raw.get("hud_feedback_duration_sec", ui_defaults.hud_feedback_duration_sec)
-        ),
-    )
-    detector = DetectorConfig(
-        backend=str(det_raw.get("backend", detector_defaults.backend)),
-        model_path=_resolve_model_path(
-            det_raw.get("model_path", detector_defaults.model_path)
-        ),
-        model_url=str(det_raw.get("model_url", detector_defaults.model_url)),
-        max_num_hands=int(det_raw.get("max_num_hands", detector_defaults.max_num_hands)),
-        min_detection_confidence=float(
-            det_raw.get(
-                "min_detection_confidence", detector_defaults.min_detection_confidence
-            )
-        ),
-        min_presence_confidence=float(
-            det_raw.get(
-                "min_presence_confidence", detector_defaults.min_presence_confidence
-            )
-        ),
-        min_tracking_confidence=float(
-            det_raw.get(
-                "min_tracking_confidence", detector_defaults.min_tracking_confidence
-            )
-        ),
-    )
-    processing = ProcessingConfig(
-        frame_processors=tuple(
-            str(x)
-            for x in proc_raw.get(
-                "frame_processors", processing_defaults.frame_processors
-            )
-        ),
-        landmark_processors=tuple(
-            str(x)
-            for x in proc_raw.get(
-                "landmark_processors", processing_defaults.landmark_processors
-            )
-        ),
-        inference_width=int(
-            proc_raw.get("inference_width", processing_defaults.inference_width)
-        ),
-        inference_height=int(
-            proc_raw.get("inference_height", processing_defaults.inference_height)
-        ),
-        auto_gamma_target_luma=float(
-            proc_raw.get(
-                "auto_gamma_target_luma", processing_defaults.auto_gamma_target_luma
-            )
-        ),
-        auto_gamma_low_luma_threshold=float(
-            proc_raw.get(
-                "auto_gamma_low_luma_threshold",
-                processing_defaults.auto_gamma_low_luma_threshold,
-            )
-        ),
-        auto_gamma_min=float(
-            proc_raw.get("auto_gamma_min", processing_defaults.auto_gamma_min)
-        ),
-        auto_gamma_max=float(
-            proc_raw.get("auto_gamma_max", processing_defaults.auto_gamma_max)
-        ),
-        clahe_clip_limit=float(
-            proc_raw.get("clahe_clip_limit", processing_defaults.clahe_clip_limit)
-        ),
-        clahe_tile_grid_size=int(
-            proc_raw.get(
-                "clahe_tile_grid_size", processing_defaults.clahe_tile_grid_size
-            )
-        ),
-        one_euro_min_cutoff=float(
-            proc_raw.get(
-                "one_euro_min_cutoff", processing_defaults.one_euro_min_cutoff
-            )
-        ),
-        one_euro_beta=float(
-            proc_raw.get("one_euro_beta", processing_defaults.one_euro_beta)
-        ),
-        one_euro_d_cutoff=float(
-            proc_raw.get("one_euro_d_cutoff", processing_defaults.one_euro_d_cutoff)
-        ),
-        ema_alpha=float(proc_raw.get("ema_alpha", processing_defaults.ema_alpha)),
-        reference_palm_size=float(
-            proc_raw.get(
-                "reference_palm_size", processing_defaults.reference_palm_size
-            )
-        ),
-        min_hand_scale=float(
-            proc_raw.get("min_hand_scale", processing_defaults.min_hand_scale)
-        ),
-        max_hand_scale=float(
-            proc_raw.get("max_hand_scale", processing_defaults.max_hand_scale)
-        ),
-    )
-    gestures = GestureConfig(
-        swipe_step_threshold=float(
-            gest_raw.get("swipe_step_threshold", gesture_defaults.swipe_step_threshold)
-        ),
-        wheel_angle_threshold=float(
-            gest_raw.get("wheel_angle_threshold", gesture_defaults.wheel_angle_threshold)
-        ),
-        action_cooldown_sec=float(
-            gest_raw.get("action_cooldown_sec", gesture_defaults.action_cooldown_sec)
-        ),
-        pinch_distance_threshold=float(
-            gest_raw.get(
-                "pinch_distance_threshold", gesture_defaults.pinch_distance_threshold
-            )
-        ),
-        pinch_wheel_distance_threshold=float(
-            gest_raw.get(
-                "pinch_wheel_distance_threshold",
-                gesture_defaults.pinch_wheel_distance_threshold,
-            )
-        ),
-        pinch_cooldown_sec=float(
-            gest_raw.get("pinch_cooldown_sec", gesture_defaults.pinch_cooldown_sec)
-        ),
-        pose_hold_duration_sec=float(
-            gest_raw.get(
-                "pose_hold_duration_sec", gesture_defaults.pose_hold_duration_sec
-            )
-        ),
-        pose_cooldown_sec=float(
-            gest_raw.get("pose_cooldown_sec", gesture_defaults.pose_cooldown_sec)
-        ),
-        dropout_grace_frames=int(
-            gest_raw.get("dropout_grace_frames", gesture_defaults.dropout_grace_frames)
-        ),
-    )
-    actions = ActionConfig(
-        backend=str(act_raw.get("backend", action_defaults.backend)),
-        volume_step=int(act_raw.get("volume_step", action_defaults.volume_step)),
-        brightness_step=int(
-            act_raw.get("brightness_step", action_defaults.brightness_step)
-        ),
-        custom=_parse_custom_actions(act_raw.get("custom")),
-    )
-    bindings = _parse_bindings(bind_raw)
-    profiles = _parse_profiles(prof_raw)
+    bindings = parse_bindings(data.get("bindings", {}))
+    profiles = _parse_profiles(data.get("profiles"))
 
     return AppConfig(
         camera=camera,

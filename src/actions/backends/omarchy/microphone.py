@@ -18,7 +18,6 @@ class MicMuteAction(CommandAction):
             binary_name="omarchy-audio-input-mute",
             args=[],
             label="MIC MUTE",
-            color=(255, 200, 0),
         )
 
 

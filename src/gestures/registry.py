@@ -7,6 +7,7 @@ from types import MappingProxyType
 from typing import Callable, Mapping, Optional, Sequence
 
 from src.config.schema import BindingRule, GestureConfig
+from src.config.writer import normalize_fingers
 from src.core.types import AXIS_GESTURES
 from src.gestures.base import BaseGesture
 from src.gestures.pinch import (
@@ -19,7 +20,6 @@ from src.gestures.pose import (
     PoseSwipeGesture,
     PoseWheelGesture,
 )
-from src.gestures.poses import normalize_fingers
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,7 +79,7 @@ class GestureRegistry:
         factory: GestureFactory,
     ) -> None:
         """Registers a gesture recognizer specification and its emitted event names."""
-        norm_default = normalize_fingers(list(default_fingers)) if default_fingers else ()
+        norm_default = normalize_fingers(default_fingers) if default_fingers else ()
         spec = GestureSpec(
             key=key,
             event_names=tuple(event_names),

@@ -8,14 +8,47 @@ from pathlib import Path
 import re
 import tempfile
 import tomllib
+from typing import Any
 
-from src.config.loader import _parse_bindings
 from src.config.schema import DEFAULT_CONFIG_PATH, BindingRule
 from src.core.types import FINGER_NAMES
 
 _BINDING_HEADER_RE = re.compile(r"^\s*\[\[bindings\.[^\]]+\]\]\s*(?:#.*)?$")
 _SECTION_HEADER_RE = re.compile(r"^\s*\[[^\]]+\]\s*(?:#.*)?$")
 HAND_ORDER: tuple[str, ...] = ("Right", "Left", "Any")
+
+
+def normalize_fingers(fingers: Any) -> tuple[str, ...]:
+    """Validates and normalizes finger configuration into a canonical tuple.
+
+    Supports:
+      - Binary 0/1 sequences, e.g. [1, 1, 0, 0, 0] (thumb, index, middle, ring, pinky).
+      - Sequence of names, e.g. ("thumb", "index") or ["thumb", "middle"].
+    """
+    if (
+        isinstance(fingers, (list, tuple))
+        and fingers
+        and all(isinstance(x, (int, bool)) for x in fingers)
+    ):
+        if len(fingers) != len(FINGER_NAMES):
+            raise ValueError(
+                "Binary finger array must have exactly 5 elements "
+                f"[thumb, index, middle, ring, pinky], got {fingers}"
+            )
+        if not all(int(x) in (0, 1) for x in fingers):
+            raise ValueError(
+                f"Binary finger array elements must be strictly 0 or 1, got {fingers}"
+            )
+        return tuple(name for name, active in zip(FINGER_NAMES, fingers) if active)
+
+    cleaned = {str(f).strip().lower() for f in fingers}
+    unknown = cleaned - set(FINGER_NAMES)
+    if unknown:
+        raise ValueError(
+            f"Unknown finger name(s): {sorted(unknown)}. "
+            f"Valid fingers are: {list(FINGER_NAMES)}"
+        )
+    return tuple(f for f in FINGER_NAMES if f in cleaned)
 
 
 def fingers_to_mask(fingers: tuple[str, ...]) -> list[int]:
@@ -109,12 +142,15 @@ def save_bindings(
     path: Path = DEFAULT_CONFIG_PATH,
 ) -> None:
     """Validates and atomically persists updated [[bindings.*]] rules into a TOML file."""
+    # Local import avoids circular dependency between config loader and writer.
+    from src.config.loader import parse_bindings
+
     original_text = path.read_text(encoding="utf-8")
     updated_text = replace_bindings_section(original_text, bindings)
 
     # Validate syntax and schema before touching the target file
     parsed_toml = tomllib.loads(updated_text)
-    _parse_bindings(parsed_toml.get("bindings", {}))
+    parse_bindings(parsed_toml.get("bindings", {}))
 
     # Write atomically in the same directory so a concurrent reader never sees a partial file.
     tmp_path: Path | None = None

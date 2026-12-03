@@ -5,13 +5,12 @@ height = 480
 fps = 30
 fourcc = "MJPG"
 buffer_size = 1
-use_v4l2 = true
+backend = "auto"
 idle_fps = 5.0
 idle_timeout_sec = 10.0
 
 [ui]
 show_preview = true
-window_name = "Gesture System Control"
 hud_feedback_duration_sec = 0.4
 
 [detector]
@@ -37,7 +36,6 @@ clahe_tile_grid_size = 8
 one_euro_min_cutoff = 2.0
 one_euro_beta = 20.0
 one_euro_d_cutoff = 1.0
-ema_alpha = 0.45
 reference_palm_size = 0.18
 min_hand_scale = 0.4
 max_hand_scale = 2.5
@@ -54,7 +52,7 @@ pose_cooldown_sec = 0.5
 dropout_grace_frames = 3
 
 [actions]
-backend = "omarchy"
+backend = "auto"
 volume_step = 10
 brightness_step = 10
 
@@ -72,7 +70,6 @@ brightness_step = 10
 # [actions.custom.open_terminal]
 # command = ["alacritty"]
 # label = "TERMINAL"
-# color = [200, 200, 255]
 #
 # Optional extra profile example (cycled via "next_profile"):
 # [[profiles.presentation.Right]]

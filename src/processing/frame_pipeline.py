@@ -11,23 +11,53 @@ from src.config.schema import CameraConfig, ProcessingConfig
 
 FrameProcessorFactory = Callable[[CameraConfig, ProcessingConfig], FrameProcessor]
 
+_cv2_module: Any = None
+_np_module: Any = None
+
+
+def _get_cv2() -> Any:
+    """Lazily imports and caches cv2 to avoid per-frame imports and keep module import pure."""
+    global _cv2_module
+    if _cv2_module is None:
+        import cv2
+
+        _cv2_module = cv2
+    return _cv2_module
+
+
+def _get_numpy() -> Any:
+    """Lazily imports and caches numpy to keep module import lightweight."""
+    global _np_module
+    if _np_module is None:
+        import numpy as np
+
+        _np_module = np
+    return _np_module
+
+
+def _resize_image(cv2: Any, image: Any, width: int, height: int) -> Any:
+    """Resizes `image` only when its dimensions differ from `(width, height)`."""
+    cur_h, cur_w = image.shape[:2]
+    if cur_w == width and cur_h == height:
+        return image
+    shrinking = cur_w > width or cur_h > height
+    interp = cv2.INTER_AREA if shrinking else cv2.INTER_LINEAR
+    return cv2.resize(image, (width, height), interpolation=interp)
+
 
 class ResizeFrameProcessor(FrameProcessor):
     """Resizes frame.bgr to target dimensions if the camera driver ignored CAP_PROP_FRAME_*."""
 
     def __init__(self, width: int, height: int) -> None:
+        if width <= 0 or height <= 0:
+            raise ValueError(f"Resize dimensions must be positive, got ({width}, {height})")
         self.width = width
         self.height = height
 
     def process(self, frame: FrameData) -> FrameData:
         """Resizes frame.bgr only when dimensions differ."""
-        import cv2
-
-        bgr = frame.bgr
-        if bgr.shape[1] != self.width or bgr.shape[0] != self.height:
-            shrinking = bgr.shape[1] > self.width or bgr.shape[0] > self.height
-            interp = cv2.INTER_AREA if shrinking else cv2.INTER_LINEAR
-            frame.bgr = cv2.resize(bgr, (self.width, self.height), interpolation=interp)
+        cv2 = _get_cv2()
+        frame.bgr = _resize_image(cv2, frame.bgr, self.width, self.height)
         return frame
 
 
@@ -35,20 +65,17 @@ class InferenceResizeProcessor(FrameProcessor):
     """Creates a downscaled RGB image in frame.rgb for detection while keeping frame.bgr full-res."""
 
     def __init__(self, width: int = 320, height: int = 240) -> None:
+        if width <= 0 or height <= 0:
+            raise ValueError(
+                f"Inference resize dimensions must be positive, got ({width}, {height})"
+            )
         self.width = width
         self.height = height
 
     def process(self, frame: FrameData) -> FrameData:
         """Downscales frame.bgr and converts to RGB into frame.rgb."""
-        import cv2
-
-        bgr = frame.bgr
-        if bgr.shape[1] != self.width or bgr.shape[0] != self.height:
-            shrinking = bgr.shape[1] > self.width or bgr.shape[0] > self.height
-            interp = cv2.INTER_AREA if shrinking else cv2.INTER_LINEAR
-            resized = cv2.resize(bgr, (self.width, self.height), interpolation=interp)
-        else:
-            resized = bgr
+        cv2 = _get_cv2()
+        resized = _resize_image(cv2, frame.bgr, self.width, self.height)
         frame.rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
         return frame
 
@@ -58,8 +85,7 @@ class ConvertBGRToRGBProcessor(FrameProcessor):
 
     def process(self, frame: FrameData) -> FrameData:
         """Populates frame.rgb from frame.bgr using OpenCV."""
-        import cv2
-
+        cv2 = _get_cv2()
         frame.rgb = cv2.cvtColor(frame.bgr, cv2.COLOR_BGR2RGB)
         return frame
 
@@ -74,6 +100,8 @@ class AutoGammaProcessor(FrameProcessor):
         min_gamma: float = 0.45,
         max_gamma: float = 1.0,
     ) -> None:
+        if not 0.0 < target_luma < 255.0:
+            raise ValueError(f"target_luma must be in (0, 255), got {target_luma}")
         self.target_luma = target_luma
         self.low_luma_threshold = low_luma_threshold
         self.min_gamma = min_gamma
@@ -81,8 +109,7 @@ class AutoGammaProcessor(FrameProcessor):
         self._lut_cache: dict[float, Any] = {}
 
     def _get_lut(self, gamma: float) -> Any:
-        import numpy as np
-
+        np = _get_numpy()
         key = round(gamma, 2)
         lut = self._lut_cache.get(key)
         if lut is None:
@@ -96,12 +123,13 @@ class AutoGammaProcessor(FrameProcessor):
 
     def process(self, frame: FrameData) -> FrameData:
         """Applies adaptive gamma correction to frame.rgb only when mean luminance is low."""
-        import cv2
+        cv2 = _get_cv2()
 
         if frame.rgb is None:
             frame.rgb = cv2.cvtColor(frame.bgr, cv2.COLOR_BGR2RGB)
 
-        mean_luma = float(cv2.cvtColor(frame.rgb, cv2.COLOR_RGB2GRAY).mean())
+        r_mean, g_mean, b_mean, _ = cv2.mean(frame.rgb)
+        mean_luma = 0.299 * r_mean + 0.587 * g_mean + 0.114 * b_mean
         if mean_luma >= self.low_luma_threshold or mean_luma <= 1.0:
             return frame
 
@@ -121,7 +149,7 @@ class CLAHEProcessor(FrameProcessor):
 
     def process(self, frame: FrameData) -> FrameData:
         """Applies CLAHE to the luminance channel of frame.rgb."""
-        import cv2
+        cv2 = _get_cv2()
 
         if frame.rgb is None:
             frame.rgb = cv2.cvtColor(frame.bgr, cv2.COLOR_BGR2RGB)
@@ -133,10 +161,8 @@ class CLAHEProcessor(FrameProcessor):
             )
 
         lab = cv2.cvtColor(frame.rgb, cv2.COLOR_RGB2LAB)
-        l_chan, a_chan, b_chan = cv2.split(lab)
-        l_eq = self._clahe.apply(l_chan)
-        merged = cv2.merge((l_eq, a_chan, b_chan))
-        frame.rgb = cv2.cvtColor(merged, cv2.COLOR_LAB2RGB)
+        lab[:, :, 0] = self._clahe.apply(lab[:, :, 0])
+        frame.rgb = cv2.cvtColor(lab, cv2.COLOR_LAB2RGB)
         return frame
 
 
@@ -223,5 +249,11 @@ def build_frame_pipeline(
         for p in processors
     )
     if not has_rgb_converter:
-        processors.append(reg.create("bgr_to_rgb", camera_cfg, proc_cfg))
+        # Insert after any leading BGR resize steps so RGB consumers don't get overwritten.
+        insert_idx = 0
+        while insert_idx < len(processors) and isinstance(
+            processors[insert_idx], ResizeFrameProcessor
+        ):
+            insert_idx += 1
+        processors.insert(insert_idx, reg.create("bgr_to_rgb", camera_cfg, proc_cfg))
     return FramePipeline(processors)

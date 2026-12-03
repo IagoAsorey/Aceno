@@ -1,4 +1,4 @@
-"""Typed configuration schema for Gesture System Control."""
+"""Typed configuration schema for Aceno."""
 
 from __future__ import annotations
 
@@ -8,6 +8,14 @@ from typing import Optional
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 DEFAULT_CONFIG_PATH = BASE_DIR / "config" / "default.toml"
+VALID_CAMERA_BACKENDS: tuple[str, ...] = (
+    "auto",
+    "default",
+    "v4l2",
+    "dshow",
+    "msmf",
+    "avfoundation",
+)
 DEFAULT_MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/"
     "hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task"
@@ -24,17 +32,16 @@ class CameraConfig:
     fps: int = 30
     fourcc: str = "MJPG"
     buffer_size: int = 1
-    use_v4l2: bool = True
+    backend: str = "auto"
     idle_fps: float = 5.0
     idle_timeout_sec: float = 10.0
 
 
 @dataclass(slots=True)
 class UIConfig:
-    """Preview window and HUD feedback settings."""
+    """Preview and HUD feedback settings."""
 
     show_preview: bool = True
-    window_name: str = "Gesture System Control"
     hud_feedback_duration_sec: float = 0.4
 
 
@@ -73,7 +80,6 @@ class ProcessingConfig:
     one_euro_min_cutoff: float = 2.0
     one_euro_beta: float = 20.0
     one_euro_d_cutoff: float = 1.0
-    ema_alpha: float = 0.45
     reference_palm_size: float = 0.18
     min_hand_scale: float = 0.4
     max_hand_scale: float = 2.5
@@ -100,14 +106,13 @@ class CustomActionSpec:
 
     command: tuple[str, ...]
     label: str = ""
-    color: tuple[int, int, int] = (200, 200, 255)
 
 
 @dataclass(slots=True)
 class ActionConfig:
     """System action backend and step size configuration."""
 
-    backend: str = "omarchy"
+    backend: str = "auto"
     volume_step: int = 10
     brightness_step: int = 10
     custom: dict[str, CustomActionSpec] = field(default_factory=dict)
