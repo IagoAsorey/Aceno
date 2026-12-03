@@ -42,7 +42,6 @@ class UIConfig:
     """Preview and HUD feedback settings."""
 
     show_preview: bool = True
-    window_name: str = "Aceno"
     hud_feedback_duration_sec: float = 0.4
 
 

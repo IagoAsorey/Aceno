@@ -1,4 +1,4 @@
-"""Optional real-time OpenCV camera preview and HUD rendering module."""
+"""Hand skeleton and HUD overlay rendering for webcam preview frames."""
 
 from __future__ import annotations
 
@@ -8,9 +8,7 @@ from typing import Optional
 import cv2
 import numpy as np
 
-from src.config.schema import UIConfig
 from src.core.types import FrameSnapshot, HandData
-from src.ui.base import BaseVisualizer
 
 # Standard 21-landmark hand skeletal topology (decoupled from MediaPipe)
 HAND_CONNECTIONS: tuple[tuple[int, int], ...] = (
@@ -73,6 +71,39 @@ def _draw_outlined_text(
     )
 
 
+def _draw_hand_skeleton(
+    frame: np.ndarray, hand: HandData, *, is_active: bool = False
+) -> None:
+    """Draws skeletal connections and landmark keypoints onto an unflipped BGR frame."""
+    frame_h, frame_w, _ = frame.shape
+    idle_color, accent_color = _HAND_PALETTE_BGR.get(
+        hand.label, _DEFAULT_HAND_COLORS_BGR
+    )
+    bone_color = accent_color if is_active else idle_color
+
+    points: list[tuple[int, int]] = [
+        (int(lm.x * frame_w), int(lm.y * frame_h)) for lm in hand.landmarks
+    ]
+
+    for start_idx, end_idx in HAND_CONNECTIONS:
+        if start_idx < len(points) and end_idx < len(points):
+            cv2.line(
+                frame,
+                points[start_idx],
+                points[end_idx],
+                bone_color,
+                2,
+                cv2.LINE_AA,
+            )
+
+    for idx, pt in enumerate(points):
+        if idx in _FINGERTIP_INDICES:
+            cv2.circle(frame, pt, 6, accent_color, -1, cv2.LINE_AA)
+            cv2.circle(frame, pt, 2, _HUD_TEXT_LIGHT_BGR, -1, cv2.LINE_AA)
+        else:
+            cv2.circle(frame, pt, 3, accent_color, -1, cv2.LINE_AA)
+
+
 def render_annotated_frame(
     snapshot: FrameSnapshot, now: Optional[float] = None
 ) -> np.ndarray:
@@ -83,7 +114,7 @@ def render_annotated_frame(
 
     # 1. Draw skeletal landmarks on the unflipped frame so coordinates match 1:1
     for hand in snapshot.hands:
-        OpenCVVisualizer._draw_hand_skeleton(
+        _draw_hand_skeleton(
             frame, hand, is_active=(hand.label in snapshot.active_hands)
         )
 
@@ -120,65 +151,3 @@ def render_annotated_frame(
             )
 
     return frame
-
-
-class OpenCVVisualizer(BaseVisualizer):
-    """Renders hand landmarks, skeletal connections, and HUD status overlays via OpenCV."""
-
-    def __init__(
-        self,
-        ui_cfg: Optional[UIConfig] = None,
-        *,
-        window_name: Optional[str] = None,
-    ) -> None:
-        cfg = ui_cfg or UIConfig()
-        self.window_name = cfg.window_name if window_name is None else window_name
-
-    @staticmethod
-    def _draw_hand_skeleton(
-        frame: np.ndarray, hand: HandData, *, is_active: bool = False
-    ) -> None:
-        """Draws skeletal connections and landmark keypoints onto an unflipped BGR frame."""
-        frame_h, frame_w, _ = frame.shape
-        idle_color, accent_color = _HAND_PALETTE_BGR.get(
-            hand.label, _DEFAULT_HAND_COLORS_BGR
-        )
-        bone_color = accent_color if is_active else idle_color
-
-        points: list[tuple[int, int]] = [
-            (int(lm.x * frame_w), int(lm.y * frame_h)) for lm in hand.landmarks
-        ]
-
-        for start_idx, end_idx in HAND_CONNECTIONS:
-            if start_idx < len(points) and end_idx < len(points):
-                cv2.line(
-                    frame,
-                    points[start_idx],
-                    points[end_idx],
-                    bone_color,
-                    2,
-                    cv2.LINE_AA,
-                )
-
-        for idx, pt in enumerate(points):
-            if idx in _FINGERTIP_INDICES:
-                cv2.circle(frame, pt, 6, accent_color, -1, cv2.LINE_AA)
-                cv2.circle(frame, pt, 2, _HUD_TEXT_LIGHT_BGR, -1, cv2.LINE_AA)
-            else:
-                cv2.circle(frame, pt, 3, accent_color, -1, cv2.LINE_AA)
-
-    def render(self, snapshot: FrameSnapshot) -> bool:
-        """Draws hand skeletons and HUD indicators onto the frame and updates the window."""
-        frame = render_annotated_frame(snapshot)
-
-        cv2.imshow(self.window_name, frame)
-        key = cv2.waitKey(1) & 0xFF
-        if key in (27, ord("q")):
-            return True
-
-        # Exit cleanly if the window was closed via the window manager
-        return cv2.getWindowProperty(self.window_name, cv2.WND_PROP_VISIBLE) < 1
-
-    def close(self) -> None:
-        """Closes all OpenCV highgui windows."""
-        cv2.destroyAllWindows()

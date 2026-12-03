@@ -14,11 +14,7 @@ from src.gestures.registry import GestureRegistry
 
 # Ordered to match the 5-element binary finger bitmask [thumb..pinky].
 _FINGER_ITEMS: list[dict[str, str]] = [
-    {"id": "thumb", "label": "Thumb"},
-    {"id": "index", "label": "Index"},
-    {"id": "middle", "label": "Middle"},
-    {"id": "ring", "label": "Ring"},
-    {"id": "pinky", "label": "Pinky"},
+    {"id": name, "label": name.capitalize()} for name in FINGER_NAMES
 ]
 
 _GESTURE_LABELS: dict[str, str] = {

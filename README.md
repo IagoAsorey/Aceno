@@ -36,7 +36,7 @@ Gesture-System-Control/
 │   │       └── omarchy/            # Auto-discovered audio, brightness, microphone, and window actions
 │   └── ui/
 │       ├── base.py                 # BaseVisualizer contract
-│       ├── opencv_hud.py           # Hand skeleton/HUD renderer and OpenCVVisualizer
+│       ├── opencv_hud.py           # Hand skeleton and HUD overlay renderer
 │       └── web/
 │           ├── catalog.py          # Dynamic action/gesture discovery and payload validation
 │           ├── server.py           # ThreadingHTTPServer serving API endpoints and MJPEG stream

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -98,7 +99,16 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
             if errored:
                 return True
             if readable:
-                peek = sock.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT)
+                if hasattr(socket, "MSG_DONTWAIT"):
+                    peek = sock.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT)
+                else:
+                    # Windows lacks MSG_DONTWAIT; temporarily switch the socket non-blocking.
+                    prev_timeout = sock.gettimeout()
+                    sock.setblocking(False)
+                    try:
+                        peek = sock.recv(1, socket.MSG_PEEK)
+                    finally:
+                        sock.settimeout(prev_timeout)
                 return peek == b""
         except BlockingIOError:
             return False
@@ -238,13 +248,8 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
             return
 
         try:
-            save_lock = getattr(self.server, "save_lock", None)
-            if save_lock is not None:
-                with save_lock:
-                    save_bindings(parsed_bindings, self.config_path)
-                    if self.on_save is not None:
-                        self.on_save(parsed_bindings)
-            else:
+            lock_ctx = getattr(self.server, "save_lock", None) or nullcontext()
+            with lock_ctx:
                 save_bindings(parsed_bindings, self.config_path)
                 if self.on_save is not None:
                     self.on_save(parsed_bindings)
@@ -335,5 +340,4 @@ def run_config_ui(
     except KeyboardInterrupt:
         print("\nAceno Web UI stopped.")
     finally:
-        server.shutdown()
         server.server_close()
