@@ -81,7 +81,6 @@ class ProcessingConfig:
     one_euro_min_cutoff: float = 2.0
     one_euro_beta: float = 20.0
     one_euro_d_cutoff: float = 1.0
-    ema_alpha: float = 0.45
     reference_palm_size: float = 0.18
     min_hand_scale: float = 0.4
     max_hand_scale: float = 2.5

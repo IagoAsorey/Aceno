@@ -37,7 +37,6 @@ clahe_tile_grid_size = 8
 one_euro_min_cutoff = 2.0
 one_euro_beta = 20.0
 one_euro_d_cutoff = 1.0
-ema_alpha = 0.45
 reference_palm_size = 0.18
 min_hand_scale = 0.4
 max_hand_scale = 2.5

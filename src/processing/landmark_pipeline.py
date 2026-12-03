@@ -14,6 +14,12 @@ from src.config.schema import ProcessingConfig
 LandmarkProcessorFactory = Callable[[ProcessingConfig], LandmarkProcessor]
 
 
+def _one_euro_alpha(cutoff: float, dt: float) -> float:
+    """Computes the smoothing factor alpha for a One-Euro filter step."""
+    tau = 1.0 / (2.0 * math.pi * max(cutoff, 1e-6))
+    return 1.0 / (1.0 + tau / dt)
+
+
 @dataclass(slots=True)
 class _ScalarOneEuro:
     """1D One-Euro low-pass filter with adaptive cutoff based on speed."""
@@ -21,26 +27,20 @@ class _ScalarOneEuro:
     x_prev: float
     dx_prev: float = 0.0
 
-    @staticmethod
-    def _alpha(cutoff: float, dt: float) -> float:
-        tau = 1.0 / (2.0 * math.pi * max(cutoff, 1e-6))
-        return 1.0 / (1.0 + tau / dt)
-
     def step(
         self,
         x: float,
         dt: float,
         min_cutoff: float,
         beta: float,
-        d_cutoff: float,
+        alpha_d: float,
     ) -> float:
         """Filters a single scalar sample `x` over time step `dt`."""
         dx = (x - self.x_prev) / dt
-        alpha_d = self._alpha(d_cutoff, dt)
         dx_hat = alpha_d * dx + (1.0 - alpha_d) * self.dx_prev
 
         cutoff = min_cutoff + beta * abs(dx_hat)
-        alpha = self._alpha(cutoff, dt)
+        alpha = _one_euro_alpha(cutoff, dt)
         x_hat = alpha * x + (1.0 - alpha) * self.x_prev
 
         self.x_prev = x_hat
@@ -61,13 +61,15 @@ class OneEuroLandmarkProcessor(LandmarkProcessor):
 
     def __init__(
         self,
-        min_cutoff: float = 1.5,
-        beta: float = 0.05,
+        min_cutoff: float = 2.0,
+        beta: float = 20.0,
         d_cutoff: float = 1.0,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.min_cutoff = min_cutoff
         self.beta = beta
         self.d_cutoff = d_cutoff
+        self._clock = clock
         self._states: dict[str, _HandOneEuroState] = {}
 
     def reset(self, hand_label: str) -> None:
@@ -76,7 +78,7 @@ class OneEuroLandmarkProcessor(LandmarkProcessor):
 
     def process(self, hands: list[HandData]) -> list[HandData]:
         """Applies One-Euro smoothing to every landmark coordinate per hand."""
-        now = time.monotonic()
+        now = self._clock()
         output: list[HandData] = []
 
         for hand in hands:
@@ -100,64 +102,15 @@ class OneEuroLandmarkProcessor(LandmarkProcessor):
 
             dt = max(now - state.last_ts, 1e-3)
             state.last_ts = now
+            alpha_d = _one_euro_alpha(self.d_cutoff, dt)
             smoothed = tuple(
                 Landmark(
-                    x=fx.step(lm.x, dt, self.min_cutoff, self.beta, self.d_cutoff),
-                    y=fy.step(lm.y, dt, self.min_cutoff, self.beta, self.d_cutoff),
-                    z=fz.step(lm.z, dt, self.min_cutoff, self.beta, self.d_cutoff),
+                    x=fx.step(lm.x, dt, self.min_cutoff, self.beta, alpha_d),
+                    y=fy.step(lm.y, dt, self.min_cutoff, self.beta, alpha_d),
+                    z=fz.step(lm.z, dt, self.min_cutoff, self.beta, alpha_d),
                 )
                 for lm, (fx, fy, fz) in zip(hand.landmarks, state.filters)
             )
-            output.append(
-                HandData(
-                    label=hand.label,
-                    landmarks=smoothed,
-                    scale=hand.scale,
-                )
-            )
-
-        return output
-
-
-class EMALandmarkProcessor(LandmarkProcessor):
-    """Smooths landmark coordinates using an exponential moving average (EMA)."""
-
-    def __init__(self, alpha: float = 0.45) -> None:
-        if not 0.0 < alpha <= 1.0:
-            raise ValueError(f"EMA alpha must be in (0, 1], got {alpha}")
-        self.alpha = alpha
-        self._prev: dict[str, tuple[Landmark, ...]] = {}
-
-    def reset(self, hand_label: str) -> None:
-        """Clears EMA history when a hand leaves the frame."""
-        self._prev.pop(hand_label, None)
-
-    def process(self, hands: list[HandData]) -> list[HandData]:
-        """Applies EMA smoothing to every landmark coordinate per hand."""
-        output: list[HandData] = []
-        a = self.alpha
-        inv = 1.0 - a
-
-        for hand in hands:
-            if not hand.landmarks:
-                output.append(hand)
-                continue
-
-            prev_lms = self._prev.get(hand.label)
-            if prev_lms is None or len(prev_lms) != len(hand.landmarks):
-                self._prev[hand.label] = hand.landmarks
-                output.append(hand)
-                continue
-
-            smoothed = tuple(
-                Landmark(
-                    x=a * cur.x + inv * old.x,
-                    y=a * cur.y + inv * old.y,
-                    z=a * cur.z + inv * old.z,
-                )
-                for cur, old in zip(hand.landmarks, prev_lms)
-            )
-            self._prev[hand.label] = smoothed
             output.append(
                 HandData(
                     label=hand.label,
@@ -181,6 +134,14 @@ class HandScaleLandmarkProcessor(LandmarkProcessor):
         min_scale: float = 0.4,
         max_scale: float = 2.5,
     ) -> None:
+        if reference_palm_size <= 0.0:
+            raise ValueError(
+                f"reference_palm_size must be positive, got {reference_palm_size}"
+            )
+        if min_scale <= 0.0 or min_scale > max_scale:
+            raise ValueError(
+                f"Invalid hand scale bounds: min_scale={min_scale}, max_scale={max_scale}"
+            )
         self.reference_palm_size = reference_palm_size
         self.min_scale = min_scale
         self.max_scale = max_scale
@@ -238,10 +199,6 @@ class LandmarkProcessorRegistry:
                     beta=cfg.one_euro_beta,
                     d_cutoff=cfg.one_euro_d_cutoff,
                 ),
-            )
-            self.register(
-                "ema",
-                lambda cfg: EMALandmarkProcessor(alpha=cfg.ema_alpha),
             )
             self.register(
                 "hand_scale",
