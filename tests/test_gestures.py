@@ -1,0 +1,196 @@
+"""Tests for src.gestures (poses, movement trackers, pinch/pose recognizers, registry)."""
+
+from __future__ import annotations
+
+import math
+
+import pytest
+
+from src.config.loader import load_config
+from src.config.schema import BindingRule, DEFAULT_CONFIG_PATH, GestureConfig
+from src.core.types import HandData, Landmark
+from src.gestures import movements, pinch, pose, poses
+from src.gestures.registry import GestureRegistry
+from tests.conftest import FakeClock, make_hand
+
+
+def test_poses_geometry_and_canonical_fast_path() -> None:
+    canonical = ("thumb", "index")
+    assert poses._ensure_finger_tuple(canonical) is canonical
+    assert poses._ensure_finger_tuple(("index", "thumb")) == ("thumb", "index")
+    assert poses._ensure_finger_tuple([1, 1, 0, 0, 0]) == ("thumb", "index")
+
+    assert not hasattr(poses, "pinch_distance")
+    assert not hasattr(poses, "is_pinch")
+
+    # Right palm visibility and folded thumb vs extended index
+    pose_index = make_hand("Right", thumb_tip_xy=(0.60, 0.55), index_tip_xy=(0.60, 0.25))
+    assert poses.is_palm_visible(pose_index.landmarks, "Right") is True
+    assert poses.is_finger_extended(pose_index.landmarks, "Right", "index") is True
+    assert poses.is_finger_extended(pose_index.landmarks, "Right", "thumb") is False
+    assert poses.is_exact_extended_pose(pose_index.landmarks, "Right", ("index",)) is True
+    assert poses.is_exact_extended_pose(pose_index.landmarks, "Right", ("index", "middle")) is False
+    assert poses.is_exact_pinch(pose_index.landmarks, "Right", ("thumb", "index")) is False
+
+    # Back-of-hand (palm not visible) rejects both poses and pinches
+    back_hand = make_hand(
+        "Right", palm_visible=False, thumb_tip_xy=(0.60, 0.55), index_tip_xy=(0.60, 0.25)
+    )
+    assert poses.is_palm_visible(back_hand.landmarks, "Right") is False
+    assert poses.is_exact_extended_pose(back_hand.landmarks, "Right", ("index",)) is False
+
+    # Pinch geometry + exclusion of third finger joining cluster
+    pinch_ti = make_hand("Right", thumb_tip_xy=(0.60, 0.45), index_tip_xy=(0.61, 0.45))
+    assert poses.is_exact_pinch(pinch_ti.landmarks, "Right", ("thumb", "index")) is True
+    assert poses.pinch_group_max_distance(pinch_ti.landmarks, ("thumb", "index")) == pytest.approx(0.01)
+    assert poses.is_exact_extended_pose(pinch_ti.landmarks, "Right", ("index",)) is False
+
+    pinch_extra = make_hand(
+        "Right",
+        thumb_tip_xy=(0.60, 0.45),
+        index_tip_xy=(0.61, 0.45),
+        middle_tip_xy=(0.615, 0.45),
+    )
+    assert poses.is_exact_pinch(pinch_extra.landmarks, "Right", ("thumb", "index")) is False
+    assert poses.is_exact_pinch(pinch_extra.landmarks, "Right", ("thumb", "index", "middle")) is True
+
+    # Closed-fist angle fallback uses middle MCP when finger list is empty
+    angle_fist = poses.compute_group_angle(pose_index.landmarks, ())
+    angle_index = poses.compute_group_angle(pose_index.landmarks, ("index",))
+    assert math.isfinite(angle_fist) and math.isfinite(angle_index)
+
+
+def test_movement_trackers_initial_trigger_cooldown_grace_and_validation(
+    fake_clock: FakeClock,
+) -> None:
+    # HoldTriggerTracker triggers at t=0.0 once hold_sec elapses, survives 1 grace frame
+    hold = movements.HoldTriggerTracker(
+        "pose", hold_sec=0.1, cooldown_sec=0.5, grace_frames=1, clock=fake_clock
+    )
+    assert hold.evaluate("Right", True) is None
+    fake_clock.advance(0.05)
+    assert hold.evaluate("Right", False) is None  # grace=1 preserved
+    fake_clock.advance(0.07)
+    assert hold.evaluate("Right", True) == "pose"
+    assert hold.evaluate("Right", True) is None  # must release before re-arming
+
+    # Exceeding grace_frames resets active_since, then cooldown still gates early re-trigger
+    assert hold.evaluate("Right", False) is None
+    assert hold.evaluate("Right", False) is None
+    fake_clock.advance(0.10)
+    assert hold.evaluate("Right", True) is None
+    fake_clock.advance(0.15)
+    assert hold.evaluate("Right", True) is None  # inside 0.5s cooldown from 0.12
+    fake_clock.advance(0.40)
+    hold.reset("Right")
+    assert hold.evaluate("Right", True) is None
+    fake_clock.advance(0.12)
+    assert hold.evaluate("Right", True) == "pose"
+
+    # WheelMovementTracker handles wrap-around across +/-pi and triggers at t=0.0
+    fake_clock.set(0.0)
+    wheel = movements.WheelMovementTracker(
+        "pose", angle_threshold=0.25, cooldown_sec=0.5, clock=fake_clock
+    )
+    assert wheel.evaluate("Right", True, math.pi - 0.1) is None
+    assert wheel.evaluate("Right", True, -math.pi + 0.25) == "pose_wheel_right"
+    assert wheel.evaluate("Right", True, 0.0) is None  # cooldown blocks
+
+    # SwipeMovementTracker validates axis & enforces axis-specific thresholds
+    fake_clock.set(0.0)
+    swipe = movements.SwipeMovementTracker(
+        "pinch", step_threshold=0.05, cooldown_sec=0.5, axis="horizontal", clock=fake_clock
+    )
+    assert swipe.evaluate("Right", True, 0.5, 0.5) is None
+    assert swipe.evaluate("Right", True, 0.5, 0.1) is None  # vertical ignored on horizontal
+    assert swipe.evaluate("Right", True, 0.4, 0.5) == "pinch_swipe_right"
+    assert swipe.evaluate("Right", True, 0.6, 0.5) is None  # cooldown blocks
+
+    swipe_vert = movements.SwipeMovementTracker(
+        "pose", step_threshold=0.05, cooldown_sec=0.1, axis="vertical", clock=fake_clock
+    )
+    assert swipe_vert.evaluate("Left", True, 0.5, 0.5) is None
+    fake_clock.advance(0.2)
+    assert swipe_vert.evaluate("Left", True, 0.5, 0.6) == "pose_swipe_down"
+
+    with pytest.raises(ValueError, match="Swipe axis"):
+        movements.SwipeMovementTracker("pinch", axis="diagonal")
+
+
+def test_pinch_and_pose_recognizers(fake_clock: FakeClock) -> None:
+    for cls in (
+        pinch.PinchWheelGesture,
+        pinch.PinchSwipeGesture,
+        pose.PoseWheelGesture,
+        pose.PoseSwipeGesture,
+    ):
+        assert not hasattr(cls, "evaluate")
+
+    # PinchGesture: triggers on rising edge at t=0.0, hysteresis prevents chatter
+    pg = pinch.PinchGesture(
+        fingers=(1, 1, 0, 0, 0), distance_threshold=0.05, cooldown_sec=0.5, clock=fake_clock
+    )
+    pinched = make_hand("Right", thumb_tip_xy=(0.60, 0.45), index_tip_xy=(0.61, 0.45))
+    slightly_loose = make_hand("Right", thumb_tip_xy=(0.60, 0.45), index_tip_xy=(0.66, 0.45))
+    released = make_hand("Right", thumb_tip_xy=(0.60, 0.45), index_tip_xy=(0.75, 0.45))
+
+    active, ev = pg.update(pinched)
+    assert active and ev is not None and ev.name == "pinch"
+    assert pg.update(slightly_loose) == (True, None)  # still inside release_threshold=0.07
+    assert pg.update(released) == (False, None)
+    fake_clock.advance(1.0)
+    active2, ev2 = pg.update(pinched)
+    assert active2 and ev2 is not None and ev2.name == "pinch"
+
+    # PoseGesture + PoseSwipeGesture + PinchSwipeGesture + target_hand filtering
+    fake_clock.set(0.0)
+    pose_idx = make_hand("Right", thumb_tip_xy=(0.60, 0.55), index_tip_xy=(0.60, 0.25))
+    left_idx = make_hand("Left", thumb_tip_xy=(0.40, 0.55), index_tip_xy=(0.42, 0.25))
+
+    pg_pose = pose.PoseGesture(fingers=(0, 1, 0, 0, 0), hold_sec=0.1, clock=fake_clock)
+    assert pg_pose.update(pose_idx) == (True, None)
+    fake_clock.advance(0.15)
+    act_p, ev_p = pg_pose.update(pose_idx)
+    assert act_p and ev_p is not None and ev_p.name == "pose"
+
+    psg = pose.PoseSwipeGesture(
+        fingers=(0, 1, 0, 0, 0),
+        step_threshold=0.04,
+        axis="horizontal",
+        target_hand="Right",
+        clock=fake_clock,
+    )
+    assert psg.update(left_idx) == (False, None)  # ignored due to target_hand
+    assert psg.update(pose_idx) == (True, None)
+    fake_clock.advance(0.2)
+    moved_right = make_hand(
+        "Right", wrist_xy=(0.40, 0.80), thumb_tip_xy=(0.60, 0.55), index_tip_xy=(0.60, 0.25)
+    )
+    act_s, ev_s = psg.update(moved_right)
+    assert act_s and ev_s is not None and ev_s.name == "pose_swipe_right"
+
+    # Empty landmarks safely reset recognizers
+    assert psg.update(HandData(label="Right", landmarks=())) == (False, None)
+
+
+def test_gesture_registry_builds_and_deduplicates() -> None:
+    cfg = load_config(DEFAULT_CONFIG_PATH)
+    reg = GestureRegistry()
+    built = reg.build_for_bindings(cfg.bindings, cfg.gestures)
+    assert len(built) == 4
+    assert reg.spec_key_for_event("pinch_wheel_right") == "pinch_wheel"
+
+    # Duplicate horizontal axis bindings in same hand deduplicate to 1 recognizer
+    bindings = {
+        "Right": [
+            BindingRule(gesture="pose_swipe_horizontal", action="volume", fingers=("index",)),
+            BindingRule(gesture="pose_swipe_right", action="next_track", fingers=("index",)),
+        ]
+    }
+    deduped = reg.build_for_bindings(bindings, GestureConfig())
+    assert len(deduped) == 1
+
+    with pytest.raises(ValueError, match="Unknown gesture event"):
+        reg.build_for_bindings(
+            {"Right": [BindingRule(gesture="unknown_gesture", action="play_pause")]}
+        )
