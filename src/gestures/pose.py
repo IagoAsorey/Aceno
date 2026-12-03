@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any, Optional
+import time
+from typing import Any, Callable, Optional
 
+from src.config.writer import normalize_fingers
 from src.core.types import GestureEvent, HandData
 from src.gestures.base import BaseGesture
 from src.gestures.movements import (
@@ -14,7 +16,6 @@ from src.gestures.movements import (
 from src.gestures.poses import (
     compute_group_angle,
     is_exact_extended_pose,
-    normalize_fingers,
 )
 
 
@@ -33,6 +34,7 @@ class PoseGesture(BaseGesture):
         cooldown_sec: float = 0.5,
         pinch_exclusion_threshold: float = 0.05,
         grace_frames: int = 3,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.fingers: tuple[str, ...] = normalize_fingers(fingers)
         self.pinch_exclusion_threshold = pinch_exclusion_threshold
@@ -41,6 +43,7 @@ class PoseGesture(BaseGesture):
             hold_sec=hold_sec,
             cooldown_sec=cooldown_sec,
             grace_frames=grace_frames,
+            clock=clock,
         )
 
     def reset(self, hand_label: str) -> None:
@@ -84,6 +87,7 @@ class PoseWheelGesture(BaseGesture):
         pinch_exclusion_threshold: float = 0.05,
         grace_frames: int = 3,
         target_hand: Optional[str] = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.fingers: tuple[str, ...] = normalize_fingers(fingers)
         self.pinch_exclusion_threshold = pinch_exclusion_threshold
@@ -93,6 +97,7 @@ class PoseWheelGesture(BaseGesture):
             angle_threshold=angle_threshold,
             cooldown_sec=cooldown_sec,
             grace_frames=grace_frames,
+            clock=clock,
         )
 
     def reset(self, hand_label: str) -> None:
@@ -118,19 +123,13 @@ class PoseWheelGesture(BaseGesture):
             return False, None
 
         current_angle = compute_group_angle(hand.landmarks, self.fingers)
-        gesture_name = self.evaluate(hand.label, is_active, current_angle)
+        gesture_name = self._tracker.evaluate(hand.label, is_active, current_angle)
         event = (
             GestureEvent(hand_label=hand.label, name=gesture_name, fingers=self.fingers)
             if gesture_name is not None
             else None
         )
         return True, event
-
-    def evaluate(
-        self, hand_label: str, is_active: bool, current_angle: float
-    ) -> Optional[str]:
-        """Evaluates angular displacement and returns 'pose_wheel_right', 'pose_wheel_left', or None."""
-        return self._tracker.evaluate(hand_label, is_active, current_angle)
 
 
 class PoseSwipeGesture(BaseGesture):
@@ -149,6 +148,7 @@ class PoseSwipeGesture(BaseGesture):
         grace_frames: int = 3,
         axis: Optional[str] = None,
         target_hand: Optional[str] = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.fingers: tuple[str, ...] = normalize_fingers(fingers)
         self.pinch_exclusion_threshold = pinch_exclusion_threshold
@@ -159,6 +159,7 @@ class PoseSwipeGesture(BaseGesture):
             cooldown_sec=cooldown_sec,
             grace_frames=grace_frames,
             axis=axis,
+            clock=clock,
         )
 
     def reset(self, hand_label: str) -> None:
@@ -181,7 +182,7 @@ class PoseSwipeGesture(BaseGesture):
         )
         current_x = hand.landmarks[0].x
         current_y = hand.landmarks[0].y
-        gesture_name = self.evaluate(
+        gesture_name = self._tracker.evaluate(
             hand.label, is_active, current_x, current_y, scale=hand.scale
         )
         event = (
@@ -190,16 +191,3 @@ class PoseSwipeGesture(BaseGesture):
             else None
         )
         return is_active, event
-
-    def evaluate(
-        self,
-        hand_label: str,
-        is_active: bool,
-        current_x: float,
-        current_y: float,
-        scale: float = 1.0,
-    ) -> Optional[str]:
-        """Evaluates 2D movement and returns 'pose_swipe_up/down/left/right' or None."""
-        return self._tracker.evaluate(
-            hand_label, is_active, current_x, current_y, scale=scale
-        )

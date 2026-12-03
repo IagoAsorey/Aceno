@@ -79,7 +79,7 @@ class GestureRegistry:
         factory: GestureFactory,
     ) -> None:
         """Registers a gesture recognizer specification and its emitted event names."""
-        norm_default = normalize_fingers(list(default_fingers)) if default_fingers else ()
+        norm_default = normalize_fingers(default_fingers) if default_fingers else ()
         spec = GestureSpec(
             key=key,
             event_names=tuple(event_names),

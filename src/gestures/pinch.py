@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 import time
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
+from src.config.writer import normalize_fingers
 from src.core.types import GestureEvent, HandData
 from src.gestures.base import BaseGesture
 from src.gestures.movements import (
@@ -15,7 +17,6 @@ from src.gestures.movements import (
 from src.gestures.poses import (
     compute_group_angle,
     is_exact_pinch,
-    normalize_fingers,
     pinch_group_max_distance,
 )
 
@@ -25,7 +26,7 @@ class _PinchState:
     """Internal per-hand state for edge-triggered pinch detection with hysteresis."""
 
     is_pinched: bool = False
-    last_trigger_ts: float = 0.0
+    last_trigger_ts: float = -math.inf
 
 
 class PinchGesture(BaseGesture):
@@ -41,11 +42,13 @@ class PinchGesture(BaseGesture):
         fingers: Any = (1, 1, 0, 0, 0),
         distance_threshold: float = 0.05,
         cooldown_sec: float = 0.5,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.fingers: tuple[str, ...] = normalize_fingers(fingers)
         self.distance_threshold = distance_threshold
         self.release_threshold = distance_threshold * 1.4
         self.cooldown_sec = cooldown_sec
+        self._clock = clock
         self._states: dict[str, _PinchState] = {
             "Right": _PinchState(),
             "Left": _PinchState(),
@@ -82,7 +85,7 @@ class PinchGesture(BaseGesture):
             return False, None
 
         state.is_pinched = True
-        now = time.monotonic()
+        now = self._clock()
         if (now - state.last_trigger_ts) < self.cooldown_sec:
             return True, None
 
@@ -106,6 +109,7 @@ class PinchWheelGesture(BaseGesture):
         cooldown_sec: float = 0.12,
         grace_frames: int = 3,
         target_hand: Optional[str] = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.fingers: tuple[str, ...] = normalize_fingers(fingers)
         self.distance_threshold = distance_threshold
@@ -115,6 +119,7 @@ class PinchWheelGesture(BaseGesture):
             angle_threshold=angle_threshold,
             cooldown_sec=cooldown_sec,
             grace_frames=grace_frames,
+            clock=clock,
         )
 
     def reset(self, hand_label: str) -> None:
@@ -138,19 +143,13 @@ class PinchWheelGesture(BaseGesture):
             return False, None
 
         current_angle = compute_group_angle(hand.landmarks, self.fingers)
-        gesture_name = self.evaluate(hand.label, is_active, current_angle)
+        gesture_name = self._tracker.evaluate(hand.label, is_active, current_angle)
         event = (
             GestureEvent(hand_label=hand.label, name=gesture_name, fingers=self.fingers)
             if gesture_name is not None
             else None
         )
         return True, event
-
-    def evaluate(
-        self, hand_label: str, is_active: bool, current_angle: float
-    ) -> Optional[str]:
-        """Evaluates angular displacement and returns 'pinch_wheel_right', 'pinch_wheel_left', or None."""
-        return self._tracker.evaluate(hand_label, is_active, current_angle)
 
 
 class PinchSwipeGesture(BaseGesture):
@@ -169,6 +168,7 @@ class PinchSwipeGesture(BaseGesture):
         grace_frames: int = 3,
         axis: Optional[str] = None,
         target_hand: Optional[str] = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.fingers: tuple[str, ...] = normalize_fingers(fingers)
         self.distance_threshold = distance_threshold
@@ -179,6 +179,7 @@ class PinchSwipeGesture(BaseGesture):
             cooldown_sec=cooldown_sec,
             grace_frames=grace_frames,
             axis=axis,
+            clock=clock,
         )
 
     def reset(self, hand_label: str) -> None:
@@ -199,7 +200,7 @@ class PinchSwipeGesture(BaseGesture):
         )
         current_x = hand.landmarks[0].x
         current_y = hand.landmarks[0].y
-        gesture_name = self.evaluate(
+        gesture_name = self._tracker.evaluate(
             hand.label, is_active, current_x, current_y, scale=hand.scale
         )
         event = (
@@ -208,16 +209,3 @@ class PinchSwipeGesture(BaseGesture):
             else None
         )
         return is_active, event
-
-    def evaluate(
-        self,
-        hand_label: str,
-        is_active: bool,
-        current_x: float,
-        current_y: float,
-        scale: float = 1.0,
-    ) -> Optional[str]:
-        """Evaluates 2D displacement and returns 'pinch_swipe_up/down/left/right' or None."""
-        return self._tracker.evaluate(
-            hand_label, is_active, current_x, current_y, scale=scale
-        )

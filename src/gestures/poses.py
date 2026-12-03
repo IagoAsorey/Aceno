@@ -6,7 +6,7 @@ import math
 from typing import Any, Sequence
 
 from src.config.writer import normalize_fingers
-from src.core.types import FINGER_NAMES
+from src.core.types import FINGER_NAMES, Landmark
 
 # MediaPipe landmark indices for fingertips and PIP joints
 FINGER_TIPS: dict[str, int] = {
@@ -25,9 +25,26 @@ FINGER_PIPS: dict[str, int] = {
 
 _WRIST = 0
 _MIDDLE_MCP = 9
+_FINGER_ORDER: dict[str, int] = {name: i for i, name in enumerate(FINGER_NAMES)}
 
 
-def is_palm_visible(hand_landmarks: Sequence[Any], hand_label: str) -> bool:
+def _ensure_finger_tuple(fingers: Any) -> tuple[str, ...]:
+    """Fast-paths already-canonical finger tuples and normalizes all other inputs."""
+    if isinstance(fingers, tuple):
+        prev_idx = -1
+        canonical = True
+        for item in fingers:
+            idx = _FINGER_ORDER.get(item) if isinstance(item, str) else None
+            if idx is None or idx <= prev_idx:
+                canonical = False
+                break
+            prev_idx = idx
+        if canonical:
+            return fingers
+    return normalize_fingers(fingers)
+
+
+def is_palm_visible(hand_landmarks: Sequence[Landmark], hand_label: str) -> bool:
     """Returns True if the palm of the given hand is facing the camera."""
     index_mcp_x = hand_landmarks[5].x
     pinky_mcp_x = hand_landmarks[17].x
@@ -43,7 +60,7 @@ def is_palm_visible(hand_landmarks: Sequence[Any], hand_label: str) -> bool:
 
 
 def is_finger_extended(
-    hand_landmarks: Sequence[Any], hand_label: str, finger_name: str
+    hand_landmarks: Sequence[Landmark], hand_label: str, finger_name: str
 ) -> bool:
     """Returns True if the specified finger is extended outward."""
     if finger_name == "thumb":
@@ -61,7 +78,7 @@ def is_finger_extended(
 
 
 def is_exact_extended_pose(
-    hand_landmarks: Sequence[Any],
+    hand_landmarks: Sequence[Landmark],
     hand_label: str,
     fingers: Any = (0, 1, 0, 0, 0),
     pinch_exclusion_threshold: float = 0.05,
@@ -79,7 +96,7 @@ def is_exact_extended_pose(
         if math.hypot(thumb_pt.x - pt.x, thumb_pt.y - pt.y) <= pinch_exclusion_threshold:
             return False
 
-    selected = set(normalize_fingers(fingers))
+    selected = set(_ensure_finger_tuple(fingers))
     for name in FINGER_NAMES:
         is_ext = is_finger_extended(hand_landmarks, hand_label, name)
         if name in selected and not is_ext:
@@ -90,7 +107,7 @@ def is_exact_extended_pose(
 
 
 def compute_group_angle(
-    hand_landmarks: Sequence[Any], fingers: Sequence[str]
+    hand_landmarks: Sequence[Landmark], fingers: Sequence[str]
 ) -> float:
     """Computes the rotation angle (in radians) of the active fingers relative to the wrist.
 
@@ -115,11 +132,11 @@ def compute_group_angle(
 
 
 def pinch_group_max_distance(
-    hand_landmarks: Sequence[Any],
+    hand_landmarks: Sequence[Landmark],
     fingers: Any = ("thumb", "index"),
 ) -> float:
     """Returns the maximum 2D distance between the reference finger and all other selected fingers."""
-    selected = normalize_fingers(fingers)
+    selected = _ensure_finger_tuple(fingers)
     if len(selected) < 2:
         return 0.0
 
@@ -135,13 +152,8 @@ def pinch_group_max_distance(
     )
 
 
-def pinch_distance(hand_landmarks: Sequence[Any]) -> float:
-    """Returns the normalized 2D distance between the thumb tip and index fingertip."""
-    return pinch_group_max_distance(hand_landmarks, ("thumb", "index"))
-
-
 def is_exact_pinch(
-    hand_landmarks: Sequence[Any],
+    hand_landmarks: Sequence[Landmark],
     hand_label: str,
     fingers: Any = ("thumb", "index"),
     distance_threshold: float = 0.05,
@@ -154,7 +166,7 @@ def is_exact_pinch(
     if not is_palm_visible(hand_landmarks, hand_label):
         return False
 
-    selected = normalize_fingers(fingers)
+    selected = _ensure_finger_tuple(fingers)
     if len(selected) < 2:
         return False
 
@@ -181,18 +193,3 @@ def is_exact_pinch(
                 return False
 
     return True
-
-
-def is_pinch(
-    hand_landmarks: Sequence[Any],
-    hand_label: str,
-    distance_threshold: float = 0.05,
-    fingers: Any = ("thumb", "index"),
-) -> bool:
-    """Returns True if the specified fingers form an exact pinch."""
-    return is_exact_pinch(
-        hand_landmarks=hand_landmarks,
-        hand_label=hand_label,
-        fingers=fingers,
-        distance_threshold=distance_threshold,
-    )
