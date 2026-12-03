@@ -20,6 +20,8 @@ class VolumeAction(AxisCommandAction):
     """Adjusts system audio output volume via omarchy-audio-output-volume."""
 
     def __init__(self, step: int = 10) -> None:
+        if step <= 0:
+            raise ValueError(f"Volume step must be positive, got {step}")
         self.step = step
         self.step_spec = ActionStepSpec(default=step, min_value=1, max_value=50, unit="%")
         super().__init__(
@@ -28,8 +30,6 @@ class VolumeAction(AxisCommandAction):
             negative_args=[f"-{step}"],
             positive_label="VOLUME +",
             negative_label="VOLUME -",
-            positive_color=(255, 200, 0),
-            negative_color=(255, 200, 0),
         )
 
     def with_step(self, step: int) -> VolumeAction:
@@ -45,7 +45,6 @@ class VolumeMuteAction(CommandAction):
             binary_name="omarchy-audio-output-volume",
             args=["mute-toggle"],
             label="VOLUME MUTE",
-            color=(255, 200, 0),
         )
 
 
@@ -57,7 +56,6 @@ class MediaPlayPauseAction(CommandAction):
             binary_name="omarchy-shell",
             args=["media", "playPause"],
             label="PLAY / PAUSE",
-            color=(255, 200, 0),
         )
 
 
@@ -71,8 +69,6 @@ class MediaNextPreviousAction(AxisCommandAction):
             negative_args=["media", "previous"],
             positive_label="NEXT TRACK",
             negative_label="PREV TRACK",
-            positive_color=(255, 200, 0),
-            negative_color=(255, 200, 0),
         )
 
 

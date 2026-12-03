@@ -98,7 +98,6 @@ class GestureEngine:
             CallbackAction(
                 self.toggle_pause,
                 label="PAUSED",
-                color=(0, 165, 255),
             ),
         )
         self.actions.setdefault(
@@ -106,7 +105,6 @@ class GestureEngine:
             CallbackAction(
                 self.switch_profile,
                 label="PROFILE",
-                color=(255, 255, 0),
             ),
         )
 

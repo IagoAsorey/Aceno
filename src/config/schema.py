@@ -107,14 +107,13 @@ class CustomActionSpec:
 
     command: tuple[str, ...]
     label: str = ""
-    color: tuple[int, int, int] = (200, 200, 255)
 
 
 @dataclass(slots=True)
 class ActionConfig:
     """System action backend and step size configuration."""
 
-    backend: str = "omarchy"
+    backend: str = "auto"
     volume_step: int = 10
     brightness_step: int = 10
     custom: dict[str, CustomActionSpec] = field(default_factory=dict)

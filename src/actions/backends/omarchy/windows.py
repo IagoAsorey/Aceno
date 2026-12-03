@@ -20,8 +20,6 @@ class WorkspaceSwitchAction(AxisCommandAction):
             negative_args=["dispatch", "workspace", "-1"],
             positive_label="WORKSPACE +",
             negative_label="WORKSPACE -",
-            positive_color=(255, 200, 0),
-            negative_color=(255, 200, 0),
         )
 
 
@@ -33,7 +31,6 @@ class WindowFullscreenAction(CommandAction):
             binary_name="hyprctl",
             args=["dispatch", "fullscreen", "0"],
             label="FULLSCREEN",
-            color=(255, 200, 0),
         )
 
 
@@ -45,7 +42,6 @@ class WindowFloatToggleAction(CommandAction):
             binary_name="omarchy-hyprland-window-pop",
             args=[],
             label="WINDOW POP",
-            color=(255, 200, 0),
         )
 
 
@@ -57,7 +53,6 @@ class WindowCloseAction(CommandAction):
             binary_name="hyprctl",
             args=["dispatch", "killactive"],
             label="CLOSE WINDOW",
-            color=(0, 0, 255),
         )
 
 

@@ -121,24 +121,9 @@ def _parse_custom_actions(raw_custom: Any) -> dict[str, CustomActionSpec]:
                 f"'actions.custom.{name}.command' must be a non-empty list of strings."
             )
         label = str(spec.get("label", "")).strip()
-        raw_color = spec.get("color")
-        if raw_color is not None:
-            if (
-                not isinstance(raw_color, list)
-                or len(raw_color) != 3
-                or not all(isinstance(c, int) for c in raw_color)
-            ):
-                raise ValueError(
-                    f"'actions.custom.{name}.color' must be a 3-int BGR list [B, G, R]."
-                )
-            color = (int(raw_color[0]), int(raw_color[1]), int(raw_color[2]))
-        else:
-            color = (200, 200, 255)
-
         parsed[str(name)] = CustomActionSpec(
             command=tuple(raw_cmd),
             label=label,
-            color=color,
         )
     return parsed
 
@@ -257,6 +242,8 @@ def _validate_config(
         raise ValueError("'ui.hud_feedback_duration_sec' must be >= 0.")
     if detector.max_num_hands <= 0:
         raise ValueError("'detector.max_num_hands' must be a positive integer.")
+    if not actions.backend:
+        raise ValueError("'actions.backend' must be a non-empty string.")
     if actions.volume_step <= 0 or actions.brightness_step <= 0:
         raise ValueError("'actions.volume_step' and 'actions.brightness_step' must be positive integers.")
 
@@ -301,7 +288,10 @@ def load_config(path: Optional[Path | str] = None) -> AppConfig:
         ActionConfig,
         data.get("actions"),
         section_name="actions",
-        converters={"custom": _parse_custom_actions},
+        converters={
+            "backend": lambda v: str(v).strip().lower(),
+            "custom": _parse_custom_actions,
+        },
     )
     _validate_config(camera, ui, detector, actions)
 

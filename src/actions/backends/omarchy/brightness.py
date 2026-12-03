@@ -20,6 +20,8 @@ class BrightnessAction(AxisCommandAction):
     """Adjusts display brightness via omarchy-brightness-display."""
 
     def __init__(self, step: int = 10) -> None:
+        if step <= 0:
+            raise ValueError(f"Brightness step must be positive, got {step}")
         self.step = step
         self.step_spec = ActionStepSpec(default=step, min_value=1, max_value=50, unit="%")
         super().__init__(
@@ -28,8 +30,6 @@ class BrightnessAction(AxisCommandAction):
             negative_args=[f"{step}%-"],
             positive_label="BRIGHTNESS +",
             negative_label="BRIGHTNESS -",
-            positive_color=(0, 255, 0),
-            negative_color=(0, 0, 255),
         )
 
     def with_step(self, step: int) -> BrightnessAction:
@@ -45,7 +45,6 @@ class NightlightToggleAction(CommandAction):
             binary_name="omarchy-toggle-nightlight",
             args=[],
             label="NIGHTLIGHT",
-            color=(0, 180, 255),
         )
 
 

@@ -53,7 +53,7 @@ pose_cooldown_sec = 0.5
 dropout_grace_frames = 3
 
 [actions]
-backend = "omarchy"
+backend = "auto"
 volume_step = 10
 brightness_step = 10
 
@@ -71,7 +71,6 @@ brightness_step = 10
 # [actions.custom.open_terminal]
 # command = ["alacritty"]
 # label = "TERMINAL"
-# color = [200, 200, 255]
 #
 # Optional extra profile example (cycled via "next_profile"):
 # [[profiles.presentation.Right]]
