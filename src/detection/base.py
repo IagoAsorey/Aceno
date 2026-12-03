@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from types import TracebackType
 from typing import Any
 
 from src.core.types import HandData
@@ -18,8 +19,13 @@ class HandDetectorBackend(ABC):
     def close(self) -> None:
         """Releases any underlying detector resources."""
 
-    def __enter__(self) -> "HandDetectorBackend":
+    def __enter__(self) -> HandDetectorBackend:
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         self.close()
