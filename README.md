@@ -18,20 +18,26 @@ Control your desktop system in real time by mapping left, right, and two-hand we
 ## Project Structure
 
 ```text
-Gesture-System-Control/
+Aceno/
+├── .github/
+│   ├── pull_request_template.md    # PR checklist for automated and manual QA
+│   └── workflows/
+│       └── tests.yml               # Linux & Windows CI running pytest
 ├── config/
 │   └── default.toml                # Centralized TOML settings, actions, profiles, and bindings
+├── docs/
+│   └── MANUAL_TESTING.md           # Hardware, gesture, OS action, and Web UI QA checklist
 ├── src/
 │   ├── core/                       # Shared contracts (types.py) and GestureEngine
 │   ├── config/                     # Typed dataclasses (schema.py), loader, and atomic TOML writer
-│   ├── camera/                     # FrameSource contract and OpenCVCamera
+│   ├── camera/                     # FrameSource contract, cross-platform backend resolution, and OpenCVCamera
 │   ├── processing/                 # Frame preprocessing and landmark smoothing/normalization pipelines
 │   ├── detection/                  # HandDetectorBackend contract and MediaPipeHandDetector
 │   ├── gestures/                   # Pinch & Pose recognizers, movement trackers, GestureRegistry
 │   ├── routing/                    # GestureRouter resolving events to binding rules
 │   ├── actions/
 │   │   ├── base.py                 # BaseAction, AxisAction, CommandAction, CallbackAction
-│   │   ├── registry.py             # Action backend registry and custom command wiring
+│   │   ├── registry.py             # OS auto-detection backend registry and custom command wiring
 │   │   └── backends/
 │   │       └── omarchy/            # Auto-discovered audio, brightness, microphone, and window actions
 │   └── ui/
@@ -42,9 +48,10 @@ Gesture-System-Control/
 │           ├── server.py           # ThreadingHTTPServer serving API endpoints and MJPEG stream
 │           ├── stream.py           # Thread-safe VideoStreamHub and WebStreamVisualizer
 │           └── static/             # Vanilla HTML/CSS/JS frontend (index.html, styles.css, app.js)
+├── tests/                          # Pure-Python pytest unit and integration suite
 ├── models/                         # Auto-downloaded MediaPipe .task model bundle (gitignored)
 ├── main.py                         # CLI entry point
-├── pyproject.toml                  # PEP 621 package metadata and dependencies
+├── pyproject.toml                  # PEP 621 package metadata, dependencies, and pytest config
 └── README.md                       # Project documentation
 ```
 
@@ -62,6 +69,8 @@ Gesture-System-Control/
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e .
+# Or include dev tooling (pytest) for running the test suite:
+pip install -e ".[dev]"
 ```
 
 *(Note: The official MediaPipe `hand_landmarker.task` model is automatically downloaded into `models/hand_landmarker.task` on first engine run if not already present).*
@@ -108,3 +117,21 @@ invert = false            # Optional direction inversion for axis actions
 ```
 
 Custom shell actions (`[actions.custom.<name>]`) and switchable binding profiles (`[[profiles.<name>.<Hand>]]`) can also be configured directly in TOML.
+
+## Testing
+
+### Automated Tests (`pytest`)
+
+The suite under `tests/` is pure Python with lightweight mocks and requires neither a physical webcam nor MediaPipe/OpenCV installed at test time:
+
+```bash
+pytest -v                         # Run full suite (or .venv/bin/pytest -v)
+pytest -v tests/test_gestures.py  # Run a single module
+pytest -v -k "pause"              # Filter tests by keyword
+```
+
+GitHub Actions (`.github/workflows/tests.yml`) runs `pytest -v` automatically on pushes and pull requests targeting `develop` and `main` across **Linux** and **Windows** (`Python 3.11` and `3.12`).
+
+### Manual Hardware & OS QA
+
+For testing real webcam capture, low-light preprocessing, gesture ergonomics, real desktop actions, and Web UI interactions, follow the checklist in `docs/MANUAL_TESTING.md`.
