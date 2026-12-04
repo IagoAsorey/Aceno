@@ -78,7 +78,7 @@ brightness_step = 10
 # action = "workspace_next"
 
 # Bindings: [thumb, index, middle, ring, pinky]
-# Axis gestures: pinch_wheel, pose_wheel, pinch_swipe_horizontal, pinch_swipe_vertical,
+# Axis gestures: pinch_wheel, pinch_swipe_horizontal, pinch_swipe_vertical,
 #                pose_swipe_horizontal, pose_swipe_vertical
 #                (optional: invert, threshold, step)
 
@@ -90,13 +90,13 @@ threshold = 0.18
 
 [[bindings.Left]]
 gesture = "pose_swipe_horizontal"
-fingers = [0, 1, 1, 1, 1]
+fingers = [0, 1, 1, 0, 0]
 action = "media_track"
 threshold = 0.05
 
 [[bindings.Any]]
 gesture = "pinch_swipe_horizontal"
-fingers = [1, 0, 1, 0, 0]
+fingers = [1, 1, 0, 0, 0]
 action = "volume"
 
 [[bindings.Any]]

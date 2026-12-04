@@ -11,7 +11,6 @@ FINGER_NAMES: tuple[str, ...] = ("thumb", "index", "middle", "ring", "pinky")
 # Bidirectional axis gesture names mapped to (positive_event, negative_event)
 AXIS_GESTURES: dict[str, tuple[str, str]] = {
     "pinch_wheel": ("pinch_wheel_right", "pinch_wheel_left"),
-    "pose_wheel": ("pose_wheel_right", "pose_wheel_left"),
     "pinch_swipe_horizontal": ("pinch_swipe_right", "pinch_swipe_left"),
     "pinch_swipe_vertical": ("pinch_swipe_up", "pinch_swipe_down"),
     "pose_swipe_horizontal": ("pose_swipe_right", "pose_swipe_left"),

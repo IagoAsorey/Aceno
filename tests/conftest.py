@@ -63,10 +63,11 @@ def make_hand(
     # Thumb IP positioned so default Right/Left extension checks behave intuitively.
     lms[3] = Landmark(0.68 if label == "Right" else 0.32, 0.55, 0.0)
 
-    # PIPs at y = 0.50 (finger is extended when tip.y < 0.50).
-    for pip_idx, x_val in ((6, 0.58), (10, 0.50), (14, 0.45), (18, 0.40)):
-        lms[pip_idx] = Landmark(x_val, 0.50, 0.0)
+    # MCP base knuckles at y = 0.50; PIPs at y = 0.42 (finger is extended when tip.y < mcp.y).
     lms[9] = Landmark(0.50, 0.50, 0.0)
+    lms[13] = Landmark(0.45, 0.50, 0.0)
+    for pip_idx, x_val in ((6, 0.58), (10, 0.50), (14, 0.45), (18, 0.40)):
+        lms[pip_idx] = Landmark(x_val, 0.42, 0.0)
 
     lms[4] = Landmark(thumb_tip_xy[0], thumb_tip_xy[1], 0.0)
     lms[8] = Landmark(index_tip_xy[0], index_tip_xy[1], 0.0)

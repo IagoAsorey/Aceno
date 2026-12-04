@@ -18,7 +18,6 @@ from src.gestures.pinch import (
 from src.gestures.pose import (
     PoseGesture,
     PoseSwipeGesture,
-    PoseWheelGesture,
 )
 
 
@@ -136,21 +135,6 @@ class GestureRegistry:
                 fingers=fingers,
                 distance_threshold=cfg.pinch_distance_threshold,
                 cooldown_sec=cfg.pinch_cooldown_sec,
-            ),
-        )
-        self.register(
-            key="pose_wheel",
-            event_names=("pose_wheel_right", "pose_wheel_left"),
-            default_fingers=("index",),
-            factory=lambda fingers, cfg, opts: PoseWheelGesture(
-                fingers=fingers,
-                angle_threshold=(
-                    opts.threshold if opts.threshold is not None else cfg.wheel_angle_threshold
-                ),
-                cooldown_sec=cfg.action_cooldown_sec,
-                pinch_exclusion_threshold=cfg.pinch_distance_threshold,
-                grace_frames=cfg.dropout_grace_frames,
-                target_hand=opts.target_hand,
             ),
         )
         self.register(

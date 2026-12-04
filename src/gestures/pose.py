@@ -1,4 +1,4 @@
-"""Extended-finger pose family gesture recognizers (static pose, pose_wheel, and pose_swipe)."""
+"""Extended-finger pose family gesture recognizers (static pose and pose_swipe)."""
 
 from __future__ import annotations
 
@@ -11,12 +11,8 @@ from src.gestures.base import BaseGesture
 from src.gestures.movements import (
     HoldTriggerTracker,
     SwipeMovementTracker,
-    WheelMovementTracker,
 )
-from src.gestures.poses import (
-    compute_group_angle,
-    is_exact_extended_pose,
-)
+from src.gestures.poses import is_exact_extended_pose
 
 
 class PoseGesture(BaseGesture):
@@ -69,67 +65,6 @@ class PoseGesture(BaseGesture):
             else None
         )
         return is_active, event
-
-
-class PoseWheelGesture(BaseGesture):
-    """Recognizes rotating the hand like a knob while holding an exact extended-finger pose.
-
-    Emits:
-        - "pose_wheel_right": when rotating clockwise (to the right) by at least angle_threshold.
-        - "pose_wheel_left": when rotating counter-clockwise (to the left) by at least angle_threshold.
-    """
-
-    def __init__(
-        self,
-        fingers: Any = (0, 1, 0, 0, 0),
-        angle_threshold: float = 0.26,
-        cooldown_sec: float = 0.12,
-        pinch_exclusion_threshold: float = 0.05,
-        grace_frames: int = 3,
-        target_hand: Optional[str] = None,
-        clock: Callable[[], float] = time.monotonic,
-    ) -> None:
-        self.fingers: tuple[str, ...] = normalize_fingers(fingers)
-        self.pinch_exclusion_threshold = pinch_exclusion_threshold
-        self.target_hand = target_hand
-        self._tracker = WheelMovementTracker(
-            prefix="pose",
-            angle_threshold=angle_threshold,
-            cooldown_sec=cooldown_sec,
-            grace_frames=grace_frames,
-            clock=clock,
-        )
-
-    def reset(self, hand_label: str) -> None:
-        """Resets the angular anchor when a hand leaves the frame."""
-        self._tracker.reset(hand_label)
-
-    def update(self, hand: HandData) -> tuple[bool, Optional[GestureEvent]]:
-        """Evaluates the exact extended-finger pose and angular rotation for a hand."""
-        if self.target_hand is not None and hand.label != self.target_hand:
-            return False, None
-        if not hand.landmarks:
-            self.reset(hand.label)
-            return False, None
-
-        is_active = is_exact_extended_pose(
-            hand.landmarks,
-            hand.label,
-            self.fingers,
-            pinch_exclusion_threshold=self.pinch_exclusion_threshold * hand.scale,
-        )
-        if not is_active:
-            self._tracker.evaluate(hand.label, False, 0.0)
-            return False, None
-
-        current_angle = compute_group_angle(hand.landmarks, self.fingers)
-        gesture_name = self._tracker.evaluate(hand.label, is_active, current_angle)
-        event = (
-            GestureEvent(hand_label=hand.label, name=gesture_name, fingers=self.fingers)
-            if gesture_name is not None
-            else None
-        )
-        return True, event
 
 
 class PoseSwipeGesture(BaseGesture):

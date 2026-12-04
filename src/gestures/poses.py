@@ -8,7 +8,7 @@ from typing import Any, Sequence
 from src.config.writer import normalize_fingers
 from src.core.types import FINGER_NAMES, Landmark
 
-# MediaPipe landmark indices for fingertips and PIP joints
+# MediaPipe landmark indices for fingertips and palm-base MCP joints
 FINGER_TIPS: dict[str, int] = {
     "thumb": 4,
     "index": 8,
@@ -16,11 +16,11 @@ FINGER_TIPS: dict[str, int] = {
     "ring": 16,
     "pinky": 20,
 }
-FINGER_PIPS: dict[str, int] = {
-    "index": 6,
-    "middle": 10,
-    "ring": 14,
-    "pinky": 18,
+FINGER_MCPS: dict[str, int] = {
+    "index": 5,
+    "middle": 9,
+    "ring": 13,
+    "pinky": 17,
 }
 
 _WRIST = 0
@@ -44,19 +44,34 @@ def _ensure_finger_tuple(fingers: Any) -> tuple[str, ...]:
     return normalize_fingers(fingers)
 
 
-def is_palm_visible(hand_landmarks: Sequence[Landmark], hand_label: str) -> bool:
-    """Returns True if the palm of the given hand is facing the camera."""
-    index_mcp_x = hand_landmarks[5].x
-    pinky_mcp_x = hand_landmarks[17].x
+def is_palm_visible(
+    hand_landmarks: Sequence[Landmark],
+    hand_label: str,
+    min_facing_ratio: float = 0.25,
+) -> bool:
+    """Returns True if the palm is facing clearly toward the camera (not sideways or flipped)."""
+    wrist = hand_landmarks[_WRIST]
+    index_mcp = hand_landmarks[5]
+    middle_mcp = hand_landmarks[_MIDDLE_MCP]
+    pinky_mcp = hand_landmarks[17]
 
-    # In an unflipped camera frame, when the palm faces the camera:
-    # - Physical Right hand: index MCP is to the right of pinky MCP (index_mcp_x > pinky_mcp_x)
-    # - Physical Left hand: pinky MCP is to the right of index MCP (pinky_mcp_x > index_mcp_x)
-    return (
-        index_mcp_x > pinky_mcp_x
-        if hand_label == "Right"
-        else pinky_mcp_x > index_mcp_x
-    )
+    palm_size = math.hypot(middle_mcp.x - wrist.x, middle_mcp.y - wrist.y)
+    if palm_size <= 1e-6:
+        return False
+
+    # Scale- and in-plane-roll-invariant signed palm area relative to palm_size^2.
+    # Rejects flipped backs (< 0) and sideways/profile hands (< min_facing_ratio).
+    v_idx_x = index_mcp.x - wrist.x
+    v_idx_y = index_mcp.y - wrist.y
+    v_pky_x = pinky_mcp.x - wrist.x
+    v_pky_y = pinky_mcp.y - wrist.y
+
+    if hand_label == "Right":
+        signed_area = v_pky_x * v_idx_y - v_pky_y * v_idx_x
+    else:
+        signed_area = v_idx_x * v_pky_y - v_idx_y * v_pky_x
+
+    return (signed_area / (palm_size * palm_size)) >= min_facing_ratio
 
 
 def is_finger_extended(
@@ -73,8 +88,8 @@ def is_finger_extended(
         )
 
     tip_idx = FINGER_TIPS[finger_name]
-    pip_idx = FINGER_PIPS[finger_name]
-    return hand_landmarks[tip_idx].y < hand_landmarks[pip_idx].y
+    mcp_idx = FINGER_MCPS[finger_name]
+    return hand_landmarks[tip_idx].y < hand_landmarks[mcp_idx].y
 
 
 def is_exact_extended_pose(
@@ -84,15 +99,18 @@ def is_exact_extended_pose(
     pinch_exclusion_threshold: float = 0.05,
 ) -> bool:
     """Returns True if the palm faces the camera, ONLY the specified fingers are extended,
-    and no fingers are pinched against the thumb.
+    and no raised finger is pinched against the thumb.
     """
     if not is_palm_visible(hand_landmarks, hand_label):
         return False
 
-    # Exclude active pinches so 'pose' and 'pinch' families never conflict
+    # Exclude active pinches against non-curled fingers so folded thumbs over curled
+    # fingers do not falsely block static poses.
     thumb_pt = hand_landmarks[FINGER_TIPS["thumb"]]
     for f_name in ("index", "middle", "ring", "pinky"):
         pt = hand_landmarks[FINGER_TIPS[f_name]]
+        if pt.y >= hand_landmarks[FINGER_MCPS[f_name]].y:
+            continue
         if math.hypot(thumb_pt.x - pt.x, thumb_pt.y - pt.y) <= pinch_exclusion_threshold:
             return False
 

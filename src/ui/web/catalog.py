@@ -30,9 +30,6 @@ _GESTURE_LABELS: dict[str, str] = {
     "pinch_swipe_right": "Pinch swipe right",
 
     "pose": "Pose hold",
-    "pose_wheel": "Pose wheel",
-    "pose_wheel_right": "Pose wheel right",
-    "pose_wheel_left": "Pose wheel left",
     "pose_swipe_horizontal": "Pose swipe horizontal",
     "pose_swipe_vertical": "Pose swipe vertical",
     "pose_swipe_up": "Pose swipe up",

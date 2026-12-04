@@ -37,7 +37,7 @@ Use this checklist when validating changes that touch **webcam capture, lighting
 
 ## 4. Gesture Ergonomics & False-Positive Checks
 - **`pinch` & `pinch_wheel` / `pinch_swipe`:** triggers crisply on contact, requires clear release before re-triggering, and excludes accidental third-finger pinches.
-- **`pose` & `pose_wheel` / `pose_swipe`:** triggers only after holding exact finger combination (`pose_hold_duration_sec`), ignores back-of-hand, and does not overlap with `pinch` rules.
+- **`pose` & `pose_swipe`:** triggers only after holding exact finger combination (`pose_hold_duration_sec`), ignores back-of-hand, and does not overlap with `pinch` rules.
 - **Fast hand movement & dropout:** brief single-frame tracking glitches do not reset active wheel/swipe anchors prematurely (`dropout_grace_frames`).
 - **Two hands simultaneously:** Right and Left hands track independently without flickering or swapping labels.
 

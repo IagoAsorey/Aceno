@@ -8,7 +8,7 @@ import pytest
 
 from src.config.loader import load_config
 from src.config.schema import BindingRule, DEFAULT_CONFIG_PATH, GestureConfig
-from src.core.types import HandData, Landmark
+from src.core.types import AXIS_GESTURES, HandData, Landmark
 from src.gestures import movements, pinch, pose, poses
 from src.gestures.registry import GestureRegistry
 from tests.conftest import FakeClock, make_hand
@@ -38,6 +38,38 @@ def test_poses_geometry_and_canonical_fast_path() -> None:
     )
     assert poses.is_palm_visible(back_hand.landmarks, "Right") is False
     assert poses.is_exact_extended_pose(back_hand.landmarks, "Right", ("index",)) is False
+
+    # Sideways/profile hand (very narrow index-to-pinky palm width) is rejected
+    side_lms = list(pose_index.landmarks)
+    side_lms[5] = Landmark(0.51, 0.50, 0.0)
+    side_lms[17] = Landmark(0.49, 0.50, 0.0)
+    assert poses.is_palm_visible(tuple(side_lms), "Right") is False
+    assert poses.is_exact_extended_pose(tuple(side_lms), "Right", ("index",)) is False
+
+    # Rotated 45deg clockwise in-plane frontal hand remains visible (supports pinch_wheel)
+    rot_lms = list(pose_index.landmarks)
+    cos45 = math.sqrt(2.0) / 2.0
+    wx, wy = rot_lms[0].x, rot_lms[0].y
+    for idx in (5, 9, 13, 17):
+        dx = rot_lms[idx].x - wx
+        dy = rot_lms[idx].y - wy
+        rot_lms[idx] = Landmark(wx + dx * cos45 - dy * cos45, wy + dx * cos45 + dy * cos45, 0.0)
+    assert poses.is_palm_visible(tuple(rot_lms), "Right") is True
+
+    # MCP finger-closed boundary: tip between PIP (0.42) and MCP (0.50) counts as extended;
+    # at/below MCP (0.52) counts as folded.
+    semi_bent = make_hand("Right", thumb_tip_xy=(0.60, 0.55), index_tip_xy=(0.58, 0.46))
+    assert poses.is_finger_extended(semi_bent.landmarks, "Right", "index") is True
+    assert poses.is_exact_extended_pose(semi_bent.landmarks, "Right", ("index",)) is True
+
+    curled_below_mcp = make_hand(
+        "Right",
+        thumb_tip_xy=(0.51, 0.60),  # resting near curled middle tip below MCP (0.50)
+        index_tip_xy=(0.58, 0.25),
+        middle_tip_xy=(0.50, 0.60),
+    )
+    assert poses.is_finger_extended(curled_below_mcp.landmarks, "Right", "middle") is False
+    assert poses.is_exact_extended_pose(curled_below_mcp.landmarks, "Right", ("index",)) is True
 
     # Pinch geometry + exclusion of third finger joining cluster
     pinch_ti = make_hand("Right", thumb_tip_xy=(0.60, 0.45), index_tip_xy=(0.61, 0.45))
@@ -90,10 +122,10 @@ def test_movement_trackers_initial_trigger_cooldown_grace_and_validation(
     # WheelMovementTracker handles wrap-around across +/-pi and triggers at t=0.0
     fake_clock.set(0.0)
     wheel = movements.WheelMovementTracker(
-        "pose", angle_threshold=0.25, cooldown_sec=0.5, clock=fake_clock
+        "pinch", angle_threshold=0.25, cooldown_sec=0.5, clock=fake_clock
     )
     assert wheel.evaluate("Right", True, math.pi - 0.1) is None
-    assert wheel.evaluate("Right", True, -math.pi + 0.25) == "pose_wheel_right"
+    assert wheel.evaluate("Right", True, -math.pi + 0.25) == "pinch_wheel_right"
     assert wheel.evaluate("Right", True, 0.0) is None  # cooldown blocks
 
     # SwipeMovementTracker validates axis & enforces axis-specific thresholds
@@ -118,10 +150,10 @@ def test_movement_trackers_initial_trigger_cooldown_grace_and_validation(
 
 
 def test_pinch_and_pose_recognizers(fake_clock: FakeClock) -> None:
+    assert not hasattr(pose, "PoseWheelGesture")
     for cls in (
         pinch.PinchWheelGesture,
         pinch.PinchSwipeGesture,
-        pose.PoseWheelGesture,
         pose.PoseSwipeGesture,
     ):
         assert not hasattr(cls, "evaluate")
@@ -179,6 +211,8 @@ def test_gesture_registry_builds_and_deduplicates() -> None:
     built = reg.build_for_bindings(cfg.bindings, cfg.gestures)
     assert len(built) == 4
     assert reg.spec_key_for_event("pinch_wheel_right") == "pinch_wheel"
+    assert "pose_wheel" not in AXIS_GESTURES
+    assert reg.spec_key_for_event("pose_wheel_right") is None
 
     # Duplicate horizontal axis bindings in same hand deduplicate to 1 recognizer
     bindings = {
