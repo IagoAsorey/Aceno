@@ -19,29 +19,79 @@ _FINGER_ITEMS: list[dict[str, str]] = [
 
 _GESTURE_LABELS: dict[str, str] = {
     "pinch": "Pinch",
-    "pinch_wheel": "Pinch wheel",
-    "pinch_wheel_right": "Pinch wheel right",
-    "pinch_wheel_left": "Pinch wheel left",
-    "pinch_swipe_horizontal": "Pinch swipe horizontal",
-    "pinch_swipe_vertical": "Pinch swipe vertical",
-    "pinch_swipe_up": "Pinch swipe up",
-    "pinch_swipe_down": "Pinch swipe down",
-    "pinch_swipe_left": "Pinch swipe left",
-    "pinch_swipe_right": "Pinch swipe right",
+    "pinch_swipe_right": "Pinch Swipe Right",
+    "pinch_swipe_left": "Pinch Swipe Left",
+    "pinch_swipe_up": "Pinch Swipe Up",
+    "pinch_swipe_down": "Pinch Swipe Down",
+    "pinch_swipe_horizontal": "Pinch Swipe (Horizontal)",
+    "pinch_swipe_vertical": "Pinch Swipe (Vertical)",
+    "pinch_wheel_right": "Pinch Wheel Right",
+    "pinch_wheel_left": "Pinch Wheel Left",
+    "pinch_wheel": "Pinch Wheel",
+    "pose": "Pose Hold",
+    "pose_swipe_right": "Pose Swipe Right",
+    "pose_swipe_left": "Pose Swipe Left",
+    "pose_swipe_up": "Pose Swipe Up",
+    "pose_swipe_down": "Pose Swipe Down",
+    "pose_swipe_horizontal": "Pose Swipe (Horizontal)",
+    "pose_swipe_vertical": "Pose Swipe (Vertical)",
+}
 
-    "pose": "Pose hold",
-    "pose_swipe_horizontal": "Pose swipe horizontal",
-    "pose_swipe_vertical": "Pose swipe vertical",
-    "pose_swipe_up": "Pose swipe up",
-    "pose_swipe_down": "Pose swipe down",
-    "pose_swipe_left": "Pose swipe left",
-    "pose_swipe_right": "Pose swipe right",
+_GESTURE_DIRECTION_ORDER: dict[str, int] = {
+    "horizontal": 0,
+    "vertical": 1,
+    "right": 2,
+    "left": 3,
+    "up": 4,
+    "down": 5,
+}
+
+# Maps backend module leaf / custom group to (display title, sort rank).
+_ACTION_CATEGORY_META: dict[str, tuple[str, int]] = {
+    "audio": ("Audio & Media", 0),
+    "brightness": ("Display", 1),
+    "microphone": ("Microphone", 2),
+    "windows": ("Windows & Workspaces", 3),
+    "custom": ("Custom", 4),
+    "other": ("Other", 5),
+}
+
+_ACTION_LABELS: dict[str, str] = {
+    "volume": "Volume (Up / Down)",
+    "volume_up": "Volume Up",
+    "volume_down": "Volume Down",
+    "volume_mute": "Mute Volume",
+    "play_pause": "Play / Pause",
+    "media_track": "Media Track (Next / Prev)",
+    "next_track": "Next Track",
+    "previous_track": "Previous Track",
+    "brightness": "Brightness (Up / Down)",
+    "brightness_up": "Brightness Up",
+    "brightness_down": "Brightness Down",
+    "nightlight_toggle": "Toggle Nightlight",
+    "mic_mute": "Mute Microphone",
+    "workspace": "Workspace (Next / Prev)",
+    "workspace_next": "Next Workspace",
+    "workspace_prev": "Previous Workspace",
+    "window_switch": "Switch Window (Next / Prev)",
+    "window_next": "Next Window",
+    "window_prev": "Previous Window",
+    "browser_tab": "Browser Tab (Next / Prev)",
+    "tab_next": "Next Tab",
+    "tab_prev": "Previous Tab",
+    "window_float": "Floating Window",
+}
+
+
+_GESTURE_FAMILY_LABELS: dict[str, str] = {
+    "pinch": "Pinch",
+    "pose": "Pose",
 }
 
 
 def _humanize_gesture(name: str) -> str:
     """Returns a readable display label for a gesture identifier."""
-    return _GESTURE_LABELS.get(name, name.replace("_", " ").capitalize())
+    return _GESTURE_LABELS.get(name, name.replace("_", " ").title())
 
 
 def _gesture_family(name: str) -> str:
@@ -49,30 +99,102 @@ def _gesture_family(name: str) -> str:
     return "pinch" if name.startswith("pinch") else "pose"
 
 
-def _build_actions_catalog(app_config: AppConfig) -> list[dict[str, Any]]:
-    """Introspects registered actions into axis, single, alias, and engine entries."""
-    raw_actions = create_actions(app_config.actions)
+def _gesture_sort_key(name: str, kind: str) -> tuple[int, int, int, str]:
+    """Orders gestures as Pinch -> Pinch Swipe -> Pinch Wheel -> Pose -> Pose Swipe."""
+    kind_rank = 0 if kind == "single" else 1
+    if name == "pinch":
+        subfamily_rank = 0
+    elif name.startswith("pinch_swipe"):
+        subfamily_rank = 1
+    elif name.startswith("pinch_wheel"):
+        subfamily_rank = 2
+    elif name == "pose":
+        subfamily_rank = 3
+    elif name.startswith("pose_swipe"):
+        subfamily_rank = 4
+    else:
+        subfamily_rank = 5
 
-    # Track BaseActions that belong to a parent AxisAction so the UI can
-    # group individual aliases (e.g. volume_up) separately from standalone actions.
-    axis_child_parent: dict[int, str] = {}
-    for action_name, action in raw_actions.items():
+    suffix = name.rsplit("_", 1)[-1]
+    dir_rank = _GESTURE_DIRECTION_ORDER.get(suffix, 6)
+    return (kind_rank, subfamily_rank, dir_rank, name)
+
+
+def _humanize_action(action_name: str, fallback_label: str) -> str:
+    """Returns a clean single display label for an action."""
+    if action_name in _ACTION_LABELS:
+        return _ACTION_LABELS[action_name]
+    if fallback_label == action_name.upper():
+        return action_name.replace("_", " ").title()
+    return fallback_label
+
+
+def _action_category(
+    action_name: str,
+    action: BaseAction | AxisAction,
+    parent_axis_action: Optional[AxisAction],
+    custom_names: set[str],
+) -> str:
+    """Determines an action's category from its defining module or custom config."""
+    if action_name in custom_names:
+        return "custom"
+    # AxisCommandAction child actions are generic BaseActions defined in src.actions.base;
+    # inspect the parent AxisAction so aliases group alongside their parent module.
+    source_obj = parent_axis_action if parent_axis_action is not None else action
+    module_parts = type(source_obj).__module__.split(".")
+    # Ignore flat backend entry modules (e.g. src.actions.backends.windows) so an OS name
+    # never collides with a functional action category like windows/workspaces.
+    if len(module_parts) >= 2 and module_parts[-2] == "backends":
+        return "other"
+    module_leaf = module_parts[-1]
+    return module_leaf if module_leaf in _ACTION_CATEGORY_META else "other"
+
+
+def _build_actions_catalog(app_config: AppConfig) -> list[dict[str, Any]]:
+    """Introspects registered actions grouped by category, with axis actions below their singles."""
+    raw_actions = create_actions(app_config.actions)
+    custom_names = set(app_config.actions.custom.keys())
+
+    # Track AxisAction registration order and child BaseActions so each axis action
+    # sorts directly beneath its positive/negative single aliases inside its category.
+    orig_order: dict[str, int] = {}
+    axis_child_parent: dict[int, tuple[str, AxisAction]] = {}
+    action_name_by_obj_id: dict[int, str] = {}
+    for idx, (action_name, action) in enumerate(raw_actions.items()):
+        orig_order[action_name] = idx
         if isinstance(action, AxisAction):
-            axis_child_parent[id(action.positive)] = action_name
-            axis_child_parent[id(action.negative)] = action_name
+            axis_child_parent[id(action.positive)] = (action_name, action)
+            axis_child_parent[id(action.negative)] = (action_name, action)
+        elif isinstance(action, BaseAction):
+            action_name_by_obj_id[id(action)] = action_name
 
     catalog_actions: list[dict[str, Any]] = []
     for action_name, action in raw_actions.items():
         if isinstance(action, AxisAction):
+            category = _action_category(action_name, action, None, custom_names)
+            category_label = _ACTION_CATEGORY_META[category][0]
+            pos_name = action_name_by_obj_id.get(id(action.positive), "")
+            neg_name = action_name_by_obj_id.get(id(action.negative), "")
+            pos_label = (
+                _humanize_action(pos_name, action.positive.label)
+                if pos_name
+                else action.positive.label
+            )
+            neg_label = (
+                _humanize_action(neg_name, action.negative.label)
+                if neg_name
+                else action.negative.label
+            )
             step_spec = action.step_spec
             catalog_actions.append(
                 {
                     "name": action_name,
-                    "label": f"{action.positive.label} / {action.negative.label}",
+                    "label": _humanize_action(action_name, f"{pos_label} / {neg_label}"),
                     "kind": "axis",
-                    "group": "axis",
-                    "positive_label": action.positive.label,
-                    "negative_label": action.negative.label,
+                    "category": category,
+                    "category_label": category_label,
+                    "positive_label": pos_label,
+                    "negative_label": neg_label,
                     "parent_axis": None,
                     "step": (
                         {
@@ -87,18 +209,34 @@ def _build_actions_catalog(app_config: AppConfig) -> list[dict[str, Any]]:
                 }
             )
         elif isinstance(action, BaseAction):
-            parent_axis = axis_child_parent.get(id(action))
+            parent_info = axis_child_parent.get(id(action))
+            parent_axis = parent_info[0] if parent_info else None
+            parent_axis_obj = parent_info[1] if parent_info else None
+            category = _action_category(action_name, action, parent_axis_obj, custom_names)
+            category_label = _ACTION_CATEGORY_META[category][0]
             catalog_actions.append(
                 {
                     "name": action_name,
-                    "label": action.label,
+                    "label": _humanize_action(action_name, action.label),
                     "kind": "single",
-                    "group": "axis_alias" if parent_axis else "single",
+                    "category": category,
+                    "category_label": category_label,
                     "parent_axis": parent_axis,
                     "step": None,
                 }
             )
 
+    def _action_sort_key(item: dict[str, Any]) -> tuple[int, int, int, int, int]:
+        cat_rank = _ACTION_CATEGORY_META[item["category"]][1]
+        idx = orig_order[item["name"]]
+        if item["kind"] == "axis":
+            return (cat_rank, 1, idx, 1, idx)
+        parent_name = item["parent_axis"]
+        if parent_name is not None:
+            return (cat_rank, 1, orig_order[parent_name], 0, idx)
+        return (cat_rank, 0, idx, 0, idx)
+
+    catalog_actions.sort(key=_action_sort_key)
     return catalog_actions
 
 
@@ -141,12 +279,14 @@ def _build_gestures_catalog(gesture_cfg: GestureConfig) -> list[dict[str, Any]]:
         default_mask = (
             fingers_to_mask(spec.default_fingers) if spec else [0, 1, 0, 0, 0]
         )
+        family = _gesture_family(axis_name)
         gestures.append(
             {
                 "name": axis_name,
                 "label": _humanize_gesture(axis_name),
                 "kind": "axis",
-                "family": _gesture_family(axis_name),
+                "family": family,
+                "family_label": _GESTURE_FAMILY_LABELS.get(family, family.capitalize()),
                 "default_fingers": default_mask,
                 "positive_event": pos_event,
                 "negative_event": neg_event,
@@ -158,17 +298,20 @@ def _build_gestures_catalog(gesture_cfg: GestureConfig) -> list[dict[str, Any]]:
         default_mask = fingers_to_mask(spec.default_fingers)
         movement = _movement_meta_for_spec(spec.key, gesture_cfg)
         for event_name in spec.event_names:
+            family = _gesture_family(event_name)
             gestures.append(
                 {
                     "name": event_name,
                     "label": _humanize_gesture(event_name),
                     "kind": "single",
-                    "family": _gesture_family(event_name),
+                    "family": family,
+                    "family_label": _GESTURE_FAMILY_LABELS.get(family, family.capitalize()),
                     "default_fingers": list(default_mask),
                     "movement": movement,
                 }
             )
 
+    gestures.sort(key=lambda g: _gesture_sort_key(g["name"], g["kind"]))
     return gestures
 
 

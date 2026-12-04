@@ -18,9 +18,10 @@ import pytest
 
 import main as cli_main
 from src.config.loader import load_config
-from src.config.schema import DEFAULT_CONFIG_PATH
+from src.config.schema import ActionConfig, AppConfig, CustomActionSpec, DEFAULT_CONFIG_PATH
 from src.core.types import ActionFeedback, FINGER_NAMES, FrameSnapshot, HandData, Landmark
 from src.ui.web.catalog import (
+    _action_category,
     build_catalog,
     serialize_bindings,
     validate_and_parse_bindings_payload,
@@ -68,6 +69,135 @@ def test_web_catalog_and_validation(monkeypatch: pytest.MonkeyPatch) -> None:
     dup_item = {"hand": "Right", "gesture": "pinch", "action": "play_pause", "fingers": [1, 1, 0, 0, 0]}
     _, dup_errs = validate_and_parse_bindings_payload([dup_item, dup_item], catalog)
     assert any("duplicate binding" in err for err in dup_errs)
+
+
+def test_web_catalog_grouping_ordering_and_clean_labels(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("src.actions.registry.sys.platform", "linux")
+    cfg = AppConfig(
+        actions=ActionConfig(
+            custom={
+                "lock_screen": CustomActionSpec(
+                    command=("loginctl", "lock-session"),
+                    label="Lock Screen",
+                ),
+                "open_terminal": CustomActionSpec(
+                    command=("xdg-terminal-exec",),
+                    label="",
+                ),
+            }
+        )
+    )
+    catalog = build_catalog(cfg)
+    actions = catalog["actions"]
+
+    # Categories must be grouped cleanly in module order, finishing with custom.
+    seen_categories: list[str] = []
+    for act in actions:
+        if not seen_categories or seen_categories[-1] != act["category"]:
+            seen_categories.append(act["category"])
+    assert seen_categories == ["audio", "brightness", "microphone", "windows", "custom"]
+
+    # Within each category, standalone singles appear first, then each axis action sits
+    # immediately below its positive/negative single aliases.
+    names_by_category = {
+        cat: [act["name"] for act in actions if act["category"] == cat]
+        for cat in seen_categories
+    }
+    assert names_by_category["audio"] == [
+        "volume_mute",
+        "play_pause",
+        "volume_up",
+        "volume_down",
+        "volume",
+        "next_track",
+        "previous_track",
+        "media_track",
+    ]
+    assert names_by_category["brightness"] == [
+        "nightlight_toggle",
+        "brightness_up",
+        "brightness_down",
+        "brightness",
+    ]
+    assert names_by_category["microphone"] == ["mic_mute"]
+    assert names_by_category["windows"] == [
+        "window_float",
+        "workspace_next",
+        "workspace_prev",
+        "workspace",
+        "window_next",
+        "window_prev",
+        "window_switch",
+        "tab_next",
+        "tab_prev",
+        "browser_tab",
+    ]
+    assert names_by_category["custom"] == ["lock_screen", "open_terminal"]
+
+    # Single clean action labels (no double-text formatting or raw identifiers).
+    labels_by_name = {act["name"]: act["label"] for act in actions}
+    assert labels_by_name["volume"] == "Volume (Up / Down)"
+    assert labels_by_name["volume_mute"] == "Mute Volume"
+    assert labels_by_name["workspace"] == "Workspace (Next / Prev)"
+    assert labels_by_name["window_switch"] == "Switch Window (Next / Prev)"
+    assert labels_by_name["browser_tab"] == "Browser Tab (Next / Prev)"
+    assert labels_by_name["lock_screen"] == "Lock Screen"
+    assert labels_by_name["open_terminal"] == "Open Terminal"
+    for act in actions:
+        assert "group" not in act
+        assert " — " not in act["label"]
+        assert "_" not in act["label"]
+
+    actions_by_name = {act["name"]: act for act in actions}
+    assert actions_by_name["volume"]["positive_label"] == "Volume Up"
+    assert actions_by_name["volume"]["negative_label"] == "Volume Down"
+    assert actions_by_name["workspace"]["positive_label"] == "Next Workspace"
+    assert actions_by_name["workspace"]["negative_label"] == "Previous Workspace"
+
+    # Flat OS backend modules (e.g. backends.windows) must not match the 'windows' category.
+    FlatWinAction = type("FlatWinAction", (), {"__module__": "src.actions.backends.windows"})
+    PkgWinAction = type("PkgWinAction", (), {"__module__": "src.actions.backends.omarchy.windows"})
+    WinAudioAction = type("WinAudioAction", (), {"__module__": "src.actions.backends.windows.audio"})
+    assert _action_category("vol", FlatWinAction(), None, set()) == "other"
+    assert _action_category("ws", PkgWinAction(), None, set()) == "windows"
+    assert _action_category("vol", WinAudioAction(), None, set()) == "audio"
+
+    # Gesture order: Pinch -> Pinch Swipe -> Pinch Wheel -> Pose -> Pose Swipe.
+    single_gestures = [g for g in catalog["gestures"] if g["kind"] == "single"]
+    axis_gestures = [g for g in catalog["gestures"] if g["kind"] == "axis"]
+
+    assert [g["name"] for g in single_gestures] == [
+        "pinch",
+        "pinch_swipe_right",
+        "pinch_swipe_left",
+        "pinch_swipe_up",
+        "pinch_swipe_down",
+        "pinch_wheel_right",
+        "pinch_wheel_left",
+        "pose",
+        "pose_swipe_right",
+        "pose_swipe_left",
+        "pose_swipe_up",
+        "pose_swipe_down",
+    ]
+    assert [g["name"] for g in axis_gestures] == [
+        "pinch_swipe_horizontal",
+        "pinch_swipe_vertical",
+        "pinch_wheel",
+        "pose_swipe_horizontal",
+        "pose_swipe_vertical",
+    ]
+    gesture_labels = {g["name"]: g["label"] for g in catalog["gestures"]}
+    assert gesture_labels["pinch"] == "Pinch"
+    assert gesture_labels["pinch_wheel"] == "Pinch Wheel"
+    assert gesture_labels["pose"] == "Pose Hold"
+    assert gesture_labels["pose_swipe_horizontal"] == "Pose Swipe (Horizontal)"
+    assert all(
+        g["family_label"] == ("Pinch" if g["family"] == "pinch" else "Pose")
+        for g in catalog["gestures"]
+    )
 
 
 def test_video_stream_hub_and_web_stream_visualizer(
@@ -198,6 +328,11 @@ def test_web_ui_http_endpoints_integration(
 
         with urllib.request.urlopen(f"{base_url}/app.js") as resp:
             assert resp.status == 200
+            app_js_src = resp.read().decode("utf-8")
+            assert "act.category_label" in app_js_src
+            assert "gesture.family_label" in app_js_src
+            assert "${act.name} —" not in app_js_src
+            assert "(${gesture.name})" not in app_js_src
 
         # GET /api/state
         with urllib.request.urlopen(f"{base_url}/api/state") as resp:
