@@ -12,6 +12,7 @@ from src.core.types import AXIS_GESTURES
 from src.gestures.base import BaseGesture
 from src.gestures.pinch import (
     PinchGesture,
+    PinchMotionArbiter,
     PinchSwipeGesture,
     PinchWheelGesture,
 )
@@ -209,7 +210,50 @@ class GestureRegistry:
                     seen.add(entry)
                     required.append(entry)
 
-        return [
+        recognizers = [
             self._specs[spec_key].factory(fingers, cfg, opts)
             for spec_key, fingers, opts in required
         ]
+        _attach_pinch_motion_arbiters(recognizers)
+        return recognizers
+
+
+def _attach_pinch_motion_arbiters(recognizers: list[BaseGesture]) -> None:
+    """Pairs coexisting PinchWheelGesture and PinchSwipeGesture recognizers sharing fingers on a hand."""
+    wheels_by_fingers: dict[tuple[str, ...], list[PinchWheelGesture]] = {}
+    swipes_by_fingers: dict[tuple[str, ...], list[PinchSwipeGesture]] = {}
+
+    for rec in recognizers:
+        if isinstance(rec, PinchWheelGesture):
+            wheels_by_fingers.setdefault(rec.fingers, []).append(rec)
+        elif isinstance(rec, PinchSwipeGesture):
+            swipes_by_fingers.setdefault(rec.fingers, []).append(rec)
+
+    for fingers, wheels in wheels_by_fingers.items():
+        swipes = swipes_by_fingers.get(fingers)
+        if not swipes:
+            continue
+
+        enabled_hands = frozenset(
+            hand
+            for hand in ("Right", "Left")
+            if any(w.target_hand in (None, hand) for w in wheels)
+            and any(s.target_hand in (None, hand) for s in swipes)
+        )
+        if not enabled_hands:
+            continue
+
+        wheel_entry = max(min(w.angle_threshold for w in wheels), 0.22)
+        swipe_ref = min(s.step_threshold for s in swipes)
+        axes = {s.axis for s in swipes}
+        swipe_axis = next(iter(axes)) if len(axes) == 1 else None
+        arbiter = PinchMotionArbiter(
+            wheel_entry_threshold=wheel_entry,
+            swipe_ref_threshold=swipe_ref,
+            swipe_axis=swipe_axis,
+            enabled_hands=enabled_hands,
+        )
+        for wheel in wheels:
+            wheel.set_arbiter(arbiter)
+        for swipe in swipes:
+            swipe.set_arbiter(arbiter)

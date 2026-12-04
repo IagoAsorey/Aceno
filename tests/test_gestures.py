@@ -287,3 +287,124 @@ def test_gesture_registry_builds_and_deduplicates() -> None:
         reg.build_for_bindings(
             {"Right": [BindingRule(gesture="unknown_gesture", action="play_pause")]}
         )
+
+
+def _pinch_hand_pose(wrist_x: float, theta_rad: float, radius: float = 0.35) -> HandData:
+    """Builds a Right pinched [thumb, index] hand with exact wrist X and finger angle offset."""
+    phi = -math.pi / 2 + theta_rad
+    tip_x = wrist_x - radius * math.cos(phi)
+    tip_y = 0.80 + radius * math.sin(phi)
+    return make_hand(
+        "Right",
+        wrist_xy=(wrist_x, 0.80),
+        thumb_tip_xy=(tip_x - 0.002, tip_y),
+        index_tip_xy=(tip_x + 0.002, tip_y),
+    )
+
+
+def test_pinch_wheel_and_swipe_arbiter_disambiguation_and_seamless_switch(
+    fake_clock: FakeClock,
+) -> None:
+    arbiter = pinch.PinchMotionArbiter(
+        wheel_entry_threshold=0.22,
+        swipe_ref_threshold=0.05,
+        swipe_axis="horizontal",
+        enabled_hands=frozenset({"Right"}),
+        idle_release_sec=0.40,
+        clock=fake_clock,
+    )
+    wheel = pinch.PinchWheelGesture(
+        fingers=(1, 1, 0, 0, 0),
+        angle_threshold=0.12,
+        cooldown_sec=0.12,
+        target_hand="Right",
+        arbiter=arbiter,
+        clock=fake_clock,
+    )
+    swipe = pinch.PinchSwipeGesture(
+        fingers=(1, 1, 0, 0, 0),
+        step_threshold=0.05,
+        cooldown_sec=0.12,
+        axis="horizontal",
+        target_hand="Right",
+        arbiter=arbiter,
+        clock=fake_clock,
+    )
+
+    def step_both(hand: HandData) -> tuple[str | None, str | None]:
+        _, w_ev = wheel.update(hand)
+        _, s_ev = swipe.update(hand)
+        return (w_ev.name if w_ev else None, s_ev.name if s_ev else None)
+
+    # 1. Neutral arming frame -> neither fires
+    assert step_both(_pinch_hand_pose(wrist_x=0.50, theta_rad=0.0)) == (None, None)
+
+    # Small sub-breakout tilt (0.14 rad > 0.12, < 0.22 entry threshold) does NOT trigger wheel
+    fake_clock.advance(0.05)
+    assert step_both(_pinch_hand_pose(wrist_x=0.47, theta_rad=0.14)) == (None, None)
+
+    # Rotating past wheel breakout (0.24 rad >= 0.22) with minor drift claims wheel lock
+    fake_clock.advance(0.15)
+    assert step_both(_pinch_hand_pose(wrist_x=0.485, theta_rad=0.24)) == (
+        "pinch_wheel_right",
+        None,
+    )
+
+    # Once locked to wheel, continuous ticks use configured 0.12 rad AND large lateral drift
+    # (> 0.05) cannot trigger swipe
+    fake_clock.advance(0.15)
+    assert step_both(_pinch_hand_pose(wrist_x=0.42, theta_rad=0.37)) == (
+        "pinch_wheel_right",
+        None,
+    )
+
+    # 2. Hold pinch still across idle_release_sec (0.45s > 0.40s) -> lock returns to neutral
+    # without releasing pinch, and both recognizers reanchor to current pose
+    fake_clock.advance(0.45)
+    held_pose = _pinch_hand_pose(wrist_x=0.42, theta_rad=0.37)
+    assert step_both(held_pose) == (None, None)
+
+    # Now slide horizontally to the right (wrist_x 0.42 -> 0.36, dx=0.06 >= 0.05) with natural
+    # forearm tilt (d_angle=0.14 > 0.12): swipe claims cleanly without firing wheel
+    fake_clock.advance(0.05)
+    assert step_both(_pinch_hand_pose(wrist_x=0.36, theta_rad=0.51)) == (
+        None,
+        "pinch_swipe_right",
+    )
+
+    # 3. Follow-through rotation right after swipe lock does NOT fire wheel within 0.40s
+    fake_clock.advance(0.15)
+    assert step_both(_pinch_hand_pose(wrist_x=0.35, theta_rad=0.82)) == (None, None)
+
+    # 4. Registry auto-wiring pairs shared-finger bindings only on the matching hand
+    cfg = build_default_config()
+    reg = GestureRegistry()
+    built = reg.build_for_bindings(cfg.bindings, cfg.gestures)
+    right_wheels = [
+        g for g in built if isinstance(g, pinch.PinchWheelGesture) and g.target_hand == "Right"
+    ]
+    right_swipes = [
+        g
+        for g in built
+        if isinstance(g, pinch.PinchSwipeGesture)
+        and g.target_hand == "Right"
+        and g.fingers == ("thumb", "index")
+    ]
+    assert len(right_wheels) == 1 and len(right_swipes) == 1
+    assert right_wheels[0]._arbiter is not None
+    assert right_wheels[0]._arbiter is right_swipes[0]._arbiter
+    assert right_wheels[0]._arbiter.enabled_hands == frozenset({"Right"})
+
+    # Different fingers ([1, 1, 1, 0, 0] vs [1, 1, 0, 0, 0]) do NOT share an arbiter
+    disjoint_built = reg.build_for_bindings(
+        {
+            "Right": [
+                BindingRule(gesture="pinch_wheel", action="volume", fingers=("thumb", "index", "middle")),
+                BindingRule(gesture="pinch_swipe_horizontal", action="media_track", fingers=("thumb", "index")),
+            ]
+        },
+        cfg.gestures,
+    )
+    for g in disjoint_built:
+        if isinstance(g, (pinch.PinchWheelGesture, pinch.PinchSwipeGesture)):
+            assert g._arbiter is None

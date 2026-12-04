@@ -114,8 +114,23 @@ class WheelMovementTracker:
             track.anchor_angle = None
             track.inactive_frames = 0
 
+    def is_anchored(self, hand_label: str) -> bool:
+        """Returns True if an angular anchor is currently set for `hand_label`."""
+        track = self._tracks.get(hand_label)
+        return track is not None and track.anchor_angle is not None
+
+    def reanchor(self, hand_label: str, current_angle: float) -> None:
+        """Resets the angular anchor to `current_angle` without emitting an event."""
+        if track := self._tracks.get(hand_label):
+            track.anchor_angle = current_angle
+            track.inactive_frames = 0
+
     def evaluate(
-        self, hand_label: str, is_active: bool, current_angle: float
+        self,
+        hand_label: str,
+        is_active: bool,
+        current_angle: float,
+        threshold_override: Optional[float] = None,
     ) -> Optional[str]:
         """Evaluates angular displacement and returns '<prefix>_wheel_right', '<prefix>_wheel_left', or None."""
         track = self._tracks.get(hand_label)
@@ -133,11 +148,14 @@ class WheelMovementTracker:
             track.anchor_angle = current_angle
             return None
 
+        effective_threshold = (
+            threshold_override if threshold_override is not None else self.angle_threshold
+        )
         delta_angle = math.atan2(
             math.sin(current_angle - track.anchor_angle),
             math.cos(current_angle - track.anchor_angle),
         )
-        if abs(delta_angle) < self.angle_threshold:
+        if abs(delta_angle) < effective_threshold:
             return None
 
         now = self._clock()
@@ -192,6 +210,18 @@ class SwipeMovementTracker:
         if track := self._tracks.get(hand_label):
             track.anchor_x = None
             track.anchor_y = None
+            track.inactive_frames = 0
+
+    def is_anchored(self, hand_label: str) -> bool:
+        """Returns True if a 2D displacement anchor is currently set for `hand_label`."""
+        track = self._tracks.get(hand_label)
+        return track is not None and track.anchor_x is not None and track.anchor_y is not None
+
+    def reanchor(self, hand_label: str, current_x: float, current_y: float) -> None:
+        """Resets the 2D swipe anchor to `(current_x, current_y)` without emitting an event."""
+        if track := self._tracks.get(hand_label):
+            track.anchor_x = current_x
+            track.anchor_y = current_y
             track.inactive_frames = 0
 
     def evaluate(
