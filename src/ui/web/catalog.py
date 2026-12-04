@@ -102,25 +102,6 @@ def _build_actions_catalog(app_config: AppConfig) -> list[dict[str, Any]]:
                 }
             )
 
-    # Include built-in engine control actions wired by GestureEngine at runtime.
-    engine_defaults = [
-        ("toggle_pause", "PAUSED / RESUMED"),
-        ("next_profile", "NEXT PROFILE"),
-    ]
-    existing_names = {entry["name"] for entry in catalog_actions}
-    for name, label in engine_defaults:
-        if name not in existing_names:
-            catalog_actions.append(
-                {
-                    "name": name,
-                    "label": label,
-                    "kind": "single",
-                    "group": "engine",
-                    "parent_axis": None,
-                    "step": None,
-                }
-            )
-
     return catalog_actions
 
 

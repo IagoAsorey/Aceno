@@ -97,27 +97,67 @@ def test_omarchy_backend_create_actions_and_step_validation(
     omarchy = reg.get("auto", platform="linux")
     assert isinstance(omarchy, OmarchyActionBackend)
     built = omarchy.build_actions(cfg)
-    assert {
-        "volume",
-        "volume_up",
-        "volume_down",
-        "volume_mute",
-        "play_pause",
-        "media_track",
-        "next_track",
-        "previous_track",
-        "brightness",
-        "brightness_up",
-        "brightness_down",
-        "nightlight_toggle",
-        "mic_mute",
-        "workspace",
-        "workspace_next",
-        "workspace_prev",
-        "window_fullscreen",
-        "window_float",
-        "window_close",
-    }.issubset(built.keys())
+
+    expected_commands: dict[str, tuple[str, tuple[str, ...]]] = {
+        # audio.py
+        "volume_up": ("omarchy-audio-output-volume", ("+12",)),
+        "volume_down": ("omarchy-audio-output-volume", ("-12",)),
+        "volume_mute": ("omarchy-audio-output-volume", ("mute-toggle",)),
+        "play_pause": ("omarchy-shell", ("media", "playPause")),
+        "next_track": ("omarchy-shell", ("media", "next")),
+        "previous_track": ("omarchy-shell", ("media", "previous")),
+        # brightness.py
+        "brightness_up": ("omarchy-brightness-display", ("+15%",)),
+        "brightness_down": ("omarchy-brightness-display", ("15%-",)),
+        "nightlight_toggle": ("omarchy-toggle-nightlight", ()),
+        # microphone.py
+        "mic_mute": ("omarchy-audio-input-mute", ()),
+        # windows.py
+        "workspace_next": ("hyprctl", ("dispatch", 'hl.dsp.focus({ workspace = "m+1" })')),
+        "workspace_prev": ("hyprctl", ("dispatch", 'hl.dsp.focus({ workspace = "m-1" })')),
+        "window_next": (
+            "hyprctl",
+            ("--batch", "dispatch hl.dsp.window.cycle_next() ; dispatch hl.dsp.window.bring_to_top()"),
+        ),
+        "window_prev": (
+            "hyprctl",
+            (
+                "--batch",
+                'dispatch hl.dsp.window.alter_zorder({ mode = "bottom" }) ; dispatch hl.dsp.window.cycle_next({ next = false })',
+            ),
+        ),
+        "tab_next": ("wtype", ("-M", "ctrl", "-k", "Tab", "-m", "ctrl")),
+        "tab_prev": (
+            "wtype",
+            ("-M", "ctrl", "-M", "shift", "-k", "Tab", "-m", "shift", "-m", "ctrl"),
+        ),
+        "window_float": ("omarchy-hyprland-window-pop", ()),
+    }
+
+    axis_pairs = {
+        "volume": ("volume_up", "volume_down"),
+        "media_track": ("next_track", "previous_track"),
+        "brightness": ("brightness_up", "brightness_down"),
+        "workspace": ("workspace_next", "workspace_prev"),
+        "window_switch": ("window_next", "window_prev"),
+        "browser_tab": ("tab_next", "tab_prev"),
+    }
+
+    assert set(built.keys()) == set(expected_commands.keys()) | set(axis_pairs.keys())
+    assert "window_fullscreen" not in built
+    assert "window_close" not in built
+
+    for action_name, (expected_bin, expected_args) in expected_commands.items():
+        action = built[action_name]
+        assert isinstance(action, CommandAction)
+        assert action.binary_name == expected_bin
+        assert action.args == expected_args
+
+    for axis_name, (pos_name, neg_name) in axis_pairs.items():
+        axis = built[axis_name]
+        assert isinstance(axis, AxisAction)
+        assert axis.positive is built[pos_name]
+        assert axis.negative is built[neg_name]
 
     # On Linux, create_actions("auto") selects omarchy and injects custom commands
     monkeypatch.setattr("src.actions.registry.sys.platform", "linux")
@@ -125,9 +165,11 @@ def test_omarchy_backend_create_actions_and_step_validation(
     assert isinstance(all_actions["open_term"], CommandAction)
     assert all_actions["open_term"].args == ("-e", "zsh")
     assert all_actions["volume"].step == 12
-    assert all_actions["volume"].with_step(5).step == 5
+    assert all_actions["volume"].with_step(5).positive.args == ("+5",)
+    assert all_actions["volume"].with_step(5).negative.args == ("-5",)
     assert all_actions["brightness"].step == 15
-    assert all_actions["brightness"].with_step(8).step == 8
+    assert all_actions["brightness"].with_step(8).positive.args == ("+8%",)
+    assert all_actions["brightness"].with_step(8).negative.args == ("8%-",)
 
     for bad_step in (0, -3):
         with pytest.raises(ValueError):

@@ -8,7 +8,7 @@ import threading
 import time
 from typing import Callable, Optional, Sequence
 
-from src.actions.base import AxisAction, BaseAction, CallbackAction
+from src.actions.base import AxisAction, BaseAction
 from src.actions.registry import create_actions
 from src.camera.base import FrameSource
 from src.config.loader import load_config
@@ -93,23 +93,8 @@ class GestureEngine:
             }
         self.active_profile: str = "default"
 
-        self.actions.setdefault(
-            "toggle_pause",
-            CallbackAction(
-                self.toggle_pause,
-                label="PAUSED",
-            ),
-        )
-        self.actions.setdefault(
-            "next_profile",
-            CallbackAction(
-                self.switch_profile,
-                label="PROFILE",
-            ),
-        )
-
     def toggle_pause(self) -> str:
-        """Toggles paused state; while paused only 'toggle_pause' actions execute."""
+        """Toggles paused state; while paused no gesture-routed actions execute."""
         with self._state_lock:
             self.paused = not self.paused
             return "PAUSED" if self.paused else "RESUMED"
@@ -227,7 +212,7 @@ class GestureEngine:
                         continue
 
                     rule, direction = resolved
-                    if self.paused and rule.action != "toggle_pause":
+                    if self.paused:
                         continue
 
                     target_action = self._resolve_target_action(

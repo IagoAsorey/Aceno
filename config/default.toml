@@ -63,15 +63,15 @@ brightness_step = 10
 #   Display:       brightness (axis), brightness_up, brightness_down,
 #                  nightlight_toggle
 #   Windows:       workspace (axis), workspace_next, workspace_prev,
-#                  window_fullscreen, window_float, window_close
-#   Engine:        toggle_pause, next_profile
+#                  window_switch (axis), window_next, window_prev,
+#                  browser_tab (axis), tab_next, tab_prev, window_float
 #
 # Custom CLI action example:
 # [actions.custom.open_terminal]
 # command = ["alacritty"]
 # label = "TERMINAL"
 #
-# Optional extra profile example (cycled via "next_profile"):
+# Optional extra profile example:
 # [[profiles.presentation.Right]]
 # gesture = "pose_swipe_right"
 # fingers = [0, 1, 0, 0, 0]

@@ -77,7 +77,7 @@ step = 15
 [[profiles.presentation.Left]]
 gesture = "pose"
 fingers = [0, 1, 0, 0, 0]
-action = "next_profile"
+action = "mic_mute"
 """,
         encoding="utf-8",
     )
@@ -105,7 +105,7 @@ action = "next_profile"
     assert cfg.profiles["presentation"]["Left"] == [
         BindingRule(
             gesture="pose",
-            action="next_profile",
+            action="mic_mute",
             fingers=("index",),
         )
     ]

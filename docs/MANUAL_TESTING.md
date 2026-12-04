@@ -44,10 +44,7 @@ Use this checklist when validating changes that touch **webcam capture, lighting
 ## 5. Real OS Actions (`Omarchy / Hyprland` & Future Windows Backend)
 - **Audio & Media:** `volume` (+/- with custom `step`), `volume_mute`, `play_pause`, `media_track` (next/prev).
 - **Display & Mic:** `brightness`, `nightlight_toggle`, `mic_mute`.
-- **Windows & Workspaces:** `workspace` switch, `window_fullscreen`, `window_float`, `window_close`.
-- **Engine Controls:**
-  - `toggle_pause` displays `PAUSED` and blocks all other actions until triggered again (`RESUMED`).
-  - `next_profile` cycles profiles (if `[profiles.*]` configured).
+- **Windows, Workspaces & Tabs:** `workspace` (`m+1`/`m-1`), `window_switch` (Alt+Tab cycling), `browser_tab` (Ctrl+Tab cycling), `window_float`.
 
 ## 6. Web UI UX & Hot-Reload
 - Switch between system **light and dark** themes and confirm contrast and hand colors remain legible.

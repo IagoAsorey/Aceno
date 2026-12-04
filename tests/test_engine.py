@@ -127,7 +127,7 @@ def test_engine_process_hands_pause_step_cache_and_one_shot_resets(
     axis_action = _FakeAxisAction(exec_log)
 
     rule_vol = BindingRule(gesture="pinch_wheel", action="volume", step=25)
-    rule_pause = BindingRule(gesture="pinch", action="toggle_pause")
+    rule_single = BindingRule(gesture="pinch", action="volume_up")
     rule_alt = BindingRule(gesture="pose", action="volume_up")
 
     engine = engine_mod.GestureEngine(
@@ -136,13 +136,16 @@ def test_engine_process_hands_pause_step_cache_and_one_shot_resets(
         frame_pipeline=FramePipeline([]),
         landmark_pipeline=lm_pipe,
         gestures=[gesture],
-        router=GestureRouter({"Right": [rule_vol, rule_pause]}),
+        router=GestureRouter({"Right": [rule_vol, rule_single]}),
         actions={"volume": axis_action, "volume_up": _FakeLeafAction("UP", exec_log)},
         hand_missing_grace_frames=1,
         clock=fake_clock,
         sleep_fn=lambda _s: None,
         profiles={"presentation": {"Right": [rule_alt]}},
     )
+
+    assert "toggle_pause" not in engine.actions
+    assert "next_profile" not in engine.actions
 
     right_hand = HandData(label="Right", landmarks=(Landmark(0.5, 0.5, 0.0),))
     left_hand = HandData(label="Left", landmarks=(Landmark(0.5, 0.5, 0.0),))
@@ -153,12 +156,14 @@ def test_engine_process_hands_pause_step_cache_and_one_shot_resets(
     assert engine.process_hands([right_hand])[1] == ["VOL+25"]
     assert axis_action.with_step_calls == [25]
 
-    # Pause gates other actions, while toggle_pause resumes
+    # Pause blocks routed actions until resumed
     assert engine.toggle_pause() == "PAUSED"
     assert engine.process_hands([right_hand])[1] == []
     gesture.emit_event = GestureEvent(hand_label="Right", name="pinch")
-    assert engine.process_hands([right_hand])[1] == ["RESUMED"]
+    assert engine.process_hands([right_hand])[1] == []
+    assert engine.toggle_pause() == "RESUMED"
     assert engine.paused is False
+    assert engine.process_hands([right_hand])[1] == ["UP"]
 
     # Missing-hand resets fire ONCE when crossing grace_frames=1
     gesture.emit_event = None
@@ -177,7 +182,7 @@ def test_engine_process_hands_pause_step_cache_and_one_shot_resets(
     assert engine.switch_profile() == "PROFILE: PRESENTATION"
     assert engine.router.bindings["Right"] == [rule_alt]
 
-    new_default = BindingRule(gesture="pinch", action="toggle_pause")
+    new_default = BindingRule(gesture="pinch", action="volume_up")
     engine.reload_bindings({"Any": [new_default]})
     assert engine._step_action_cache == {}
     assert engine.router.bindings["Right"] == [rule_alt]  # active profile preserved

@@ -11,26 +11,47 @@ if TYPE_CHECKING:
 
 
 class WorkspaceSwitchAction(AxisCommandAction):
-    """Switches to the next or previous Hyprland workspace."""
+    """Switches to the next or previous Hyprland workspace on the focused monitor."""
 
     def __init__(self) -> None:
         super().__init__(
             binary_name="hyprctl",
-            positive_args=["dispatch", "workspace", "+1"],
-            negative_args=["dispatch", "workspace", "-1"],
+            positive_args=["dispatch", 'hl.dsp.focus({ workspace = "m+1" })'],
+            negative_args=["dispatch", 'hl.dsp.focus({ workspace = "m-1" })'],
             positive_label="WORKSPACE +",
             negative_label="WORKSPACE -",
         )
 
 
-class WindowFullscreenAction(CommandAction):
-    """Toggles fullscreen mode on the active Hyprland window."""
+class WindowSwitchAction(AxisCommandAction):
+    """Cycles windows within the current workspace (Alt+Tab / Alt+Shift+Tab equivalent)."""
 
     def __init__(self) -> None:
         super().__init__(
             binary_name="hyprctl",
-            args=["dispatch", "fullscreen", "0"],
-            label="FULLSCREEN",
+            positive_args=[
+                "--batch",
+                "dispatch hl.dsp.window.cycle_next() ; dispatch hl.dsp.window.bring_to_top()",
+            ],
+            negative_args=[
+                "--batch",
+                'dispatch hl.dsp.window.alter_zorder({ mode = "bottom" }) ; dispatch hl.dsp.window.cycle_next({ next = false })',
+            ],
+            positive_label="NEXT WINDOW",
+            negative_label="PREV WINDOW",
+        )
+
+
+class BrowserTabAction(AxisCommandAction):
+    """Cycles browser or application tabs via Ctrl+Tab / Ctrl+Shift+Tab."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            binary_name="wtype",
+            positive_args=["-M", "ctrl", "-k", "Tab", "-m", "ctrl"],
+            negative_args=["-M", "ctrl", "-M", "shift", "-k", "Tab", "-m", "shift", "-m", "ctrl"],
+            positive_label="NEXT TAB",
+            negative_label="PREV TAB",
         )
 
 
@@ -45,25 +66,20 @@ class WindowFloatToggleAction(CommandAction):
         )
 
 
-class WindowCloseAction(CommandAction):
-    """Closes the active Hyprland window."""
-
-    def __init__(self) -> None:
-        super().__init__(
-            binary_name="hyprctl",
-            args=["dispatch", "killactive"],
-            label="CLOSE WINDOW",
-        )
-
-
 def build_actions(action_cfg: ActionConfig) -> dict[str, BaseAction | AxisAction]:
-    """Registers Hyprland window and workspace actions."""
+    """Registers Hyprland/Omarchy window, workspace, and tab switching actions."""
     workspace = WorkspaceSwitchAction()
+    window_switch = WindowSwitchAction()
+    browser_tab = BrowserTabAction()
     return {
         "workspace": workspace,
         "workspace_next": workspace.positive,
         "workspace_prev": workspace.negative,
-        "window_fullscreen": WindowFullscreenAction(),
+        "window_switch": window_switch,
+        "window_next": window_switch.positive,
+        "window_prev": window_switch.negative,
+        "browser_tab": browser_tab,
+        "tab_next": browser_tab.positive,
+        "tab_prev": browser_tab.negative,
         "window_float": WindowFloatToggleAction(),
-        "window_close": WindowCloseAction(),
     }
