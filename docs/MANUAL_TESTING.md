@@ -36,7 +36,7 @@ Use this checklist when validating changes that touch **webcam capture, lighting
   - Windows opens cleanly via DSHOW without long Logitech/USB initialization delays.
 
 ## 4. Gesture Ergonomics & False-Positive Checks
-- **`pinch` & `pinch_wheel` / `pinch_swipe`:** triggers crisply on contact, requires clear release before re-triggering, and excludes accidental third-finger pinches.
+- **`pinch` & `pinch_wheel` / `pinch_swipe`:** static `pinch` fires cleanly on release only when stationary (avoiding accidental triggers during movement or `pinch_wheel`/`pinch_swipe` starts), and excludes accidental third-finger pinches.
 - **`pose` & `pose_swipe`:** triggers only after holding exact finger combination (`pose_hold_duration_sec`), ignores back-of-hand, and does not overlap with `pinch` rules.
 - **Fast hand movement & dropout:** brief single-frame tracking glitches do not reset active wheel/swipe anchors prematurely (`dropout_grace_frames`).
 - **Two hands simultaneously:** Right and Left hands track independently without flickering or swapping labels.

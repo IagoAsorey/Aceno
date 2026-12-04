@@ -158,21 +158,80 @@ def test_pinch_and_pose_recognizers(fake_clock: FakeClock) -> None:
     ):
         assert not hasattr(cls, "evaluate")
 
-    # PinchGesture: triggers on rising edge at t=0.0, hysteresis prevents chatter
+    # PinchGesture: click-vs-drag (emits on stationary release after min_pinch_frames)
     pg = pinch.PinchGesture(
-        fingers=(1, 1, 0, 0, 0), distance_threshold=0.05, cooldown_sec=0.5, clock=fake_clock
+        fingers=(1, 1, 0, 0, 0),
+        distance_threshold=0.05,
+        cooldown_sec=0.5,
+        max_move_distance=0.03,
+        max_rotation_rad=0.22,
+        min_pinch_frames=2,
+        max_hold_sec=1.0,
+        clock=fake_clock,
     )
     pinched = make_hand("Right", thumb_tip_xy=(0.60, 0.45), index_tip_xy=(0.61, 0.45))
     slightly_loose = make_hand("Right", thumb_tip_xy=(0.60, 0.45), index_tip_xy=(0.66, 0.45))
     released = make_hand("Right", thumb_tip_xy=(0.60, 0.45), index_tip_xy=(0.75, 0.45))
 
-    active, ev = pg.update(pinched)
-    assert active and ev is not None and ev.name == "pinch"
-    assert pg.update(slightly_loose) == (True, None)  # still inside release_threshold=0.07
+    # 1) Stationary 2-frame tap fires "pinch" cleanly on release at t~0
+    assert pg.update(pinched) == (True, None)
+    fake_clock.advance(0.03)
+    assert pg.update(slightly_loose) == (True, None)  # held inside hysteresis
+    fake_clock.advance(0.03)
+    active, ev = pg.update(released)
+    assert not active and ev is not None and ev.name == "pinch"
+
+    # 2) Rapid second tap inside cooldown does not fire
+    fake_clock.advance(0.10)
+    assert pg.update(pinched) == (True, None)
+    fake_clock.advance(0.03)
+    assert pg.update(pinched) == (True, None)
+    fake_clock.advance(0.03)
     assert pg.update(released) == (False, None)
+
+    # 3) Single-frame glitch (1 frame < min_pinch_frames) does not fire
     fake_clock.advance(1.0)
-    active2, ev2 = pg.update(pinched)
-    assert active2 and ev2 is not None and ev2.name == "pinch"
+    assert pg.update(pinched) == (True, None)
+    assert pg.update(released) == (False, None)
+
+    # 4) Entry motion gate blocks rapid wrist translation into pinch
+    fake_clock.advance(1.0)
+    assert pg.update(make_hand("Right", wrist_xy=(0.50, 0.80), thumb_tip_xy=(0.60, 0.45), index_tip_xy=(0.75, 0.45))) == (False, None)
+    assert pg.update(make_hand("Right", wrist_xy=(0.40, 0.80), thumb_tip_xy=(0.60, 0.45), index_tip_xy=(0.61, 0.45))) == (False, None)
+
+    # 5) Translation during pinch cancels static pinch (prevents pinch before pinch_swipe)
+    fake_clock.advance(1.0)
+    pg.reset("Right")
+    assert pg.update(pinched) == (True, None)
+    moved_hand = make_hand(
+        "Right", wrist_xy=(0.44, 0.80), thumb_tip_xy=(0.60, 0.45), index_tip_xy=(0.61, 0.45)
+    )
+    assert pg.update(moved_hand) == (False, None)
+    assert pg.update(make_hand("Right", wrist_xy=(0.44, 0.80), thumb_tip_xy=(0.60, 0.45), index_tip_xy=(0.75, 0.45))) == (False, None)
+
+    # 6) Rotation during pinch cancels static pinch (prevents pinch before pinch_wheel)
+    fake_clock.advance(1.0)
+    assert pg.update(released) == (False, None)
+    assert pg.update(pinched) == (True, None)
+    rotated_hand = make_hand("Right", thumb_tip_xy=(0.40, 0.55), index_tip_xy=(0.41, 0.55))
+    assert pg.update(rotated_hand) == (False, None)
+    assert pg.update(released) == (False, None)
+
+    # 7) Extra finger joining cancels 2-finger static pinch
+    fake_clock.advance(1.0)
+    assert pg.update(pinched) == (True, None)
+    three_finger = make_hand(
+        "Right", thumb_tip_xy=(0.60, 0.45), index_tip_xy=(0.61, 0.45), middle_tip_xy=(0.615, 0.45)
+    )
+    assert pg.update(three_finger) == (False, None)
+    assert pg.update(released) == (False, None)
+
+    # 8) Exceeding max_hold_sec cancels tap trigger
+    fake_clock.advance(1.0)
+    assert pg.update(pinched) == (True, None)
+    fake_clock.advance(1.5)
+    assert pg.update(pinched) == (False, None)
+    assert pg.update(released) == (False, None)
 
     # PoseGesture + PoseSwipeGesture + PinchSwipeGesture + target_hand filtering
     fake_clock.set(0.0)

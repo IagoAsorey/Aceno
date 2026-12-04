@@ -135,6 +135,8 @@ class GestureRegistry:
                 fingers=fingers,
                 distance_threshold=cfg.pinch_distance_threshold,
                 cooldown_sec=cfg.pinch_cooldown_sec,
+                max_move_distance=min(0.03, cfg.swipe_step_threshold * 0.85),
+                max_rotation_rad=min(0.22, cfg.wheel_angle_threshold * 0.8),
             ),
         )
         self.register(

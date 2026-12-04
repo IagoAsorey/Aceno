@@ -17,24 +17,34 @@ from src.gestures.movements import (
 from src.gestures.poses import (
     compute_group_angle,
     is_exact_pinch,
+    is_palm_visible,
     pinch_group_max_distance,
 )
 
 
 @dataclass(slots=True)
 class _PinchState:
-    """Internal per-hand state for edge-triggered pinch detection with hysteresis."""
+    """Internal per-hand state for release-if-stationary (click-vs-drag) pinch detection."""
 
     is_pinched: bool = False
+    cancelled: bool = False
+    pinch_frames: int = 0
+    pinch_start_ts: float = 0.0
+    anchor_x: float = 0.0
+    anchor_y: float = 0.0
+    anchor_angle: float = 0.0
+    prev_wrist_x: Optional[float] = None
+    prev_wrist_y: Optional[float] = None
     last_trigger_ts: float = -math.inf
 
 
 class PinchGesture(BaseGesture):
-    """Recognizes when the user brings an exact set of fingertips together.
+    """Recognizes tapping an exact set of fingertips together without moving or rotating the hand.
 
-    Emits:
-        - "pinch": once when the configured fingers touch (rising edge).
-          Requires separating the fingers before triggering again.
+    Uses release-if-stationary (click-vs-drag) semantics plus entry motion-gating:
+    - Stationary taps held briefly and released emit `"pinch"` on release.
+    - Translating or rotating into `pinch_swipe` / `pinch_wheel`, adding an extra finger,
+      or moving fast into contact cancels the pending static pinch cleanly.
     """
 
     def __init__(
@@ -42,12 +52,20 @@ class PinchGesture(BaseGesture):
         fingers: Any = (1, 1, 0, 0, 0),
         distance_threshold: float = 0.05,
         cooldown_sec: float = 0.5,
+        max_move_distance: float = 0.03,
+        max_rotation_rad: float = 0.22,
+        min_pinch_frames: int = 2,
+        max_hold_sec: float = 1.0,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.fingers: tuple[str, ...] = normalize_fingers(fingers)
         self.distance_threshold = distance_threshold
         self.release_threshold = distance_threshold * 1.4
         self.cooldown_sec = cooldown_sec
+        self.max_move_distance = max_move_distance
+        self.max_rotation_rad = max_rotation_rad
+        self.min_pinch_frames = max(1, min_pinch_frames)
+        self.max_hold_sec = max_hold_sec
         self._clock = clock
         self._states: dict[str, _PinchState] = {
             "Right": _PinchState(),
@@ -55,42 +73,104 @@ class PinchGesture(BaseGesture):
         }
 
     def reset(self, hand_label: str) -> None:
-        """Resets pinch state when a hand leaves the frame."""
+        """Resets pinch tracking state when a hand leaves the frame."""
         if state := self._states.get(hand_label):
             state.is_pinched = False
+            state.cancelled = False
+            state.pinch_frames = 0
+            state.prev_wrist_x = None
+            state.prev_wrist_y = None
 
     def update(self, hand: HandData) -> tuple[bool, Optional[GestureEvent]]:
-        """Evaluates exact multi-finger pinch pose and triggers on contact."""
+        """Evaluates exact multi-finger pinch pose and emits 'pinch' on stationary release."""
         state = self._states.get(hand.label)
         if state is None or not hand.landmarks:
             return False, None
 
+        wrist = hand.landmarks[0]
+        prev_x, prev_y = state.prev_wrist_x, state.prev_wrist_y
+        state.prev_wrist_x = wrist.x
+        state.prev_wrist_y = wrist.y
+
         dist_thresh = self.distance_threshold * hand.scale
         rel_thresh = self.release_threshold * hand.scale
+        move_thresh = self.max_move_distance * hand.scale
+        now = self._clock()
 
         if state.is_pinched:
-            # Hysteresis: stay in pinched state until the active fingers separate
+            # Release triggers only if the pinch stayed exact, stationary, and within hold bounds.
             if pinch_group_max_distance(hand.landmarks, self.fingers) > rel_thresh:
+                was_cancelled = state.cancelled
+                frames_held = state.pinch_frames
+                held_sec = now - state.pinch_start_ts
+
                 state.is_pinched = False
-                return False, None
-            # If an extra finger joins while holding, mark pose inactive without re-arming
-            is_still_exact = is_exact_pinch(
+                state.cancelled = False
+                state.pinch_frames = 0
+
+                if (
+                    was_cancelled
+                    or frames_held < self.min_pinch_frames
+                    or held_sec > self.max_hold_sec
+                    or not is_palm_visible(hand.landmarks, hand.label)
+                    or (now - state.last_trigger_ts) < self.cooldown_sec
+                ):
+                    return False, None
+
+                state.last_trigger_ts = now
+                return False, GestureEvent(
+                    hand_label=hand.label, name="pinch", fingers=self.fingers
+                )
+
+            if not is_exact_pinch(
                 hand.landmarks, hand.label, self.fingers, rel_thresh
-            )
-            return is_still_exact, None
+            ):
+                state.cancelled = True
+                return False, None
+
+            if not state.cancelled:
+                moved = (
+                    math.hypot(wrist.x - state.anchor_x, wrist.y - state.anchor_y)
+                    > move_thresh
+                )
+                angle = compute_group_angle(hand.landmarks, self.fingers)
+                rotated = (
+                    abs(
+                        math.atan2(
+                            math.sin(angle - state.anchor_angle),
+                            math.cos(angle - state.anchor_angle),
+                        )
+                    )
+                    > self.max_rotation_rad
+                )
+                if moved or rotated or (now - state.pinch_start_ts) > self.max_hold_sec:
+                    state.cancelled = True
+                else:
+                    state.pinch_frames += 1
+
+            return (not state.cancelled), None
 
         if not is_exact_pinch(
             hand.landmarks, hand.label, self.fingers, dist_thresh
         ):
             return False, None
 
-        state.is_pinched = True
-        now = self._clock()
-        if (now - state.last_trigger_ts) < self.cooldown_sec:
-            return True, None
+        # Entry motion gate: do not arm static pinch if hand is already translating rapidly.
+        if (
+            prev_x is not None
+            and prev_y is not None
+            and math.hypot(wrist.x - prev_x, wrist.y - prev_y) > move_thresh
+        ):
+            return False, None
 
-        state.last_trigger_ts = now
-        return True, GestureEvent(hand_label=hand.label, name="pinch", fingers=self.fingers)
+        state.is_pinched = True
+        state.cancelled = False
+        state.pinch_frames = 1
+        state.pinch_start_ts = now
+        state.anchor_x = wrist.x
+        state.anchor_y = wrist.y
+        state.anchor_angle = compute_group_angle(hand.landmarks, self.fingers)
+        return True, None
 
 
 class PinchWheelGesture(BaseGesture):
