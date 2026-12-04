@@ -109,7 +109,6 @@ def test_omarchy_backend_create_actions_and_step_validation(
         # brightness.py
         "brightness_up": ("omarchy-brightness-display", ("+15%",)),
         "brightness_down": ("omarchy-brightness-display", ("15%-",)),
-        "nightlight_toggle": ("omarchy-toggle-nightlight", ()),
         # microphone.py
         "mic_mute": ("omarchy-audio-input-mute", ()),
         # windows.py
@@ -131,7 +130,6 @@ def test_omarchy_backend_create_actions_and_step_validation(
             "wtype",
             ("-M", "ctrl", "-M", "shift", "-k", "Tab", "-m", "shift", "-m", "ctrl"),
         ),
-        "window_float": ("omarchy-hyprland-window-pop", ()),
     }
 
     axis_pairs = {
@@ -146,6 +144,8 @@ def test_omarchy_backend_create_actions_and_step_validation(
     assert set(built.keys()) == set(expected_commands.keys()) | set(axis_pairs.keys())
     assert "window_fullscreen" not in built
     assert "window_close" not in built
+    assert "nightlight_toggle" not in built
+    assert "window_float" not in built
 
     for action_name, (expected_bin, expected_args) in expected_commands.items():
         action = built[action_name]

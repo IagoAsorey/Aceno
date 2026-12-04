@@ -117,14 +117,12 @@ def test_web_catalog_grouping_ordering_and_clean_labels(
         "media_track",
     ]
     assert names_by_category["brightness"] == [
-        "nightlight_toggle",
         "brightness_up",
         "brightness_down",
         "brightness",
     ]
     assert names_by_category["microphone"] == ["mic_mute"]
     assert names_by_category["windows"] == [
-        "window_float",
         "workspace_next",
         "workspace_prev",
         "workspace",

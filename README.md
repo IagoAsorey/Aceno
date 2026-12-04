@@ -12,7 +12,7 @@ Control your desktop system in real time by mapping left, right, and two-hand we
   - Adaptive system light/dark theme with hand-coded colors (crimson for left, cobalt for right, violet for both and brand controls).
   - Sticky control sidebar with an on-demand collapsible MJPEG camera preview rendering hand skeletons and HUD overlays in the same hand colors.
   - Atomic TOML persistence (`src/config/writer.py`) preserving file comments and hot-reloading active `GestureEngine` bindings immediately on save.
-- **Extensible OS Backends, Custom Actions & Profiles:** Auto-discovered `omarchy` action modules (audio/media, display brightness/nightlight, microphone, Hyprland window controls), user-defined `[actions.custom.<name>]` shell commands, and switchable `[profiles.*]` binding sets.
+- **Extensible OS Backends, Custom Actions & Profiles:** Auto-discovered `omarchy` action modules (audio/media, display brightness, microphone, Hyprland window controls), user-defined `[actions.custom.<name>]` shell commands, and switchable `[profiles.*]` binding sets.
 - **Layered Modular Pipeline:** Decoupled camera capture, frame/landmark preprocessing (`auto_gamma`, `clahe`, `one_euro`, `hand_scale`), MediaPipe detection, gesture tracking, routing, OS actions, and visualizers with adaptive low-FPS idle throttling.
 
 ## Project Structure
@@ -59,7 +59,7 @@ Aceno/
 
 - Python 3.11+
 - Webcam
-- Linux with Omarchy / Hyprland utilities (`omarchy-audio-output-volume`, `omarchy-audio-input-mute`, `omarchy-brightness-display`, `omarchy-toggle-nightlight`, `omarchy-shell`, `omarchy-hyprland-window-pop`, `hyprctl`)
+- Linux with Omarchy / Hyprland utilities (`omarchy-audio-output-volume`, `omarchy-audio-input-mute`, `omarchy-brightness-display`, `omarchy-shell`, `hyprctl`)
 
 ## Installation
 

@@ -68,7 +68,6 @@ _ACTION_LABELS: dict[str, str] = {
     "brightness": "Brightness (Up / Down)",
     "brightness_up": "Brightness Up",
     "brightness_down": "Brightness Down",
-    "nightlight_toggle": "Toggle Nightlight",
     "mic_mute": "Mute Microphone",
     "workspace": "Workspace (Next / Prev)",
     "workspace_next": "Next Workspace",
@@ -79,7 +78,6 @@ _ACTION_LABELS: dict[str, str] = {
     "browser_tab": "Browser Tab (Next / Prev)",
     "tab_next": "Next Tab",
     "tab_prev": "Previous Tab",
-    "window_float": "Floating Window",
 }
 
 

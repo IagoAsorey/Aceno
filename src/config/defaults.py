@@ -69,11 +69,10 @@ _TOML_HELP_COMMENTS = """\
 #   Audio & media: volume (axis), volume_up, volume_down, volume_mute,
 #                  play_pause, media_track (axis), next_track, previous_track
 #   Microphone:    mic_mute
-#   Display:       brightness (axis), brightness_up, brightness_down,
-#                  nightlight_toggle
+#   Display:       brightness (axis), brightness_up, brightness_down
 #   Windows:       workspace (axis), workspace_next, workspace_prev,
 #                  window_switch (axis), window_next, window_prev,
-#                  browser_tab (axis), tab_next, tab_prev, window_float
+#                  browser_tab (axis), tab_next, tab_prev
 #
 # Custom CLI action example:
 # [actions.custom.open_terminal]

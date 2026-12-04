@@ -43,8 +43,8 @@ Use this checklist when validating changes that touch **webcam capture, lighting
 
 ## 5. Real OS Actions (`Omarchy / Hyprland` & Future Windows Backend)
 - **Audio & Media:** `volume` (+/- with custom `step`), `volume_mute`, `play_pause`, `media_track` (next/prev).
-- **Display & Mic:** `brightness`, `nightlight_toggle`, `mic_mute`.
-- **Windows, Workspaces & Tabs:** `workspace` (`m+1`/`m-1`), `window_switch` (Alt+Tab cycling), `browser_tab` (Ctrl+Tab cycling), `window_float`.
+- **Display & Mic:** `brightness`, `mic_mute`.
+- **Windows, Workspaces & Tabs:** `workspace` (`m+1`/`m-1`), `window_switch` (Alt+Tab cycling), `browser_tab` (Ctrl+Tab cycling).
 
 ## 6. Web UI UX & Hot-Reload
 - Switch between system **light and dark** themes and confirm contrast and hand colors remain legible.

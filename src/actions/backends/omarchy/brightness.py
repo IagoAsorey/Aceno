@@ -1,4 +1,4 @@
-"""Omarchy brightness and nightlight actions."""
+"""Omarchy display brightness actions."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from src.actions.base import (
     AxisAction,
     AxisCommandAction,
     BaseAction,
-    CommandAction,
 )
 
 if TYPE_CHECKING:
@@ -37,23 +36,11 @@ class BrightnessAction(AxisCommandAction):
         return BrightnessAction(step=step)
 
 
-class NightlightToggleAction(CommandAction):
-    """Toggles display nightlight temperature via omarchy-toggle-nightlight."""
-
-    def __init__(self) -> None:
-        super().__init__(
-            binary_name="omarchy-toggle-nightlight",
-            args=[],
-            label="NIGHTLIGHT",
-        )
-
-
 def build_actions(action_cfg: ActionConfig) -> dict[str, BaseAction | AxisAction]:
-    """Registers Omarchy display brightness and nightlight actions."""
+    """Registers Omarchy display brightness actions."""
     brightness = BrightnessAction(step=action_cfg.brightness_step)
     return {
         "brightness": brightness,
         "brightness_up": brightness.positive,
         "brightness_down": brightness.negative,
-        "nightlight_toggle": NightlightToggleAction(),
     }

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from src.actions.base import AxisAction, AxisCommandAction, BaseAction, CommandAction
+from src.actions.base import AxisAction, AxisCommandAction, BaseAction
 
 if TYPE_CHECKING:
     from src.config.schema import ActionConfig
@@ -55,17 +55,6 @@ class BrowserTabAction(AxisCommandAction):
         )
 
 
-class WindowFloatToggleAction(CommandAction):
-    """Toggles floating pop-out window mode via omarchy-hyprland-window-pop."""
-
-    def __init__(self) -> None:
-        super().__init__(
-            binary_name="omarchy-hyprland-window-pop",
-            args=[],
-            label="WINDOW POP",
-        )
-
-
 def build_actions(action_cfg: ActionConfig) -> dict[str, BaseAction | AxisAction]:
     """Registers Hyprland/Omarchy window, workspace, and tab switching actions."""
     workspace = WorkspaceSwitchAction()
@@ -81,5 +70,4 @@ def build_actions(action_cfg: ActionConfig) -> dict[str, BaseAction | AxisAction
         "browser_tab": browser_tab,
         "tab_next": browser_tab.positive,
         "tab_prev": browser_tab.negative,
-        "window_float": WindowFloatToggleAction(),
     }
