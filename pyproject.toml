@@ -27,4 +27,4 @@ pythonpath = ["."]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src"]
-only-include = ["src", "config", "main.py"]
+only-include = ["src", "main.py"]

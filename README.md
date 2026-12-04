@@ -59,7 +59,7 @@ Aceno/
 
 - Python 3.11+
 - Webcam
-- Linux with Omarchy / Hyprland utilities (`omarchy-audio-output-volume`, `omarchy-audio-input-mute`, `omarchy-brightness-display`, `omarchy-shell`, `hyprctl`)
+- Linux with Omarchy / Hyprland utilities (`omarchy-audio-output-volume`, `omarchy-audio-input-mute`, `omarchy-brightness-display`, `omarchy-shell`, `hyprctl`, `wtype`)
 
 ## Installation
 
