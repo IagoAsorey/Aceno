@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from src.config.defaults import build_default_config, ensure_config_file
 from src.config.loader import load_config, parse_bindings
 from src.config.schema import (
-    DEFAULT_CONFIG_PATH,
     ActionConfig,
     BindingRule,
     CameraConfig,
@@ -39,14 +39,66 @@ def test_schema_defaults_reflect_cleanup() -> None:
     assert not hasattr(spec, "color")
 
 
-def test_load_default_config() -> None:
-    cfg = load_config(DEFAULT_CONFIG_PATH)
-    assert cfg.camera.backend == "auto"
-    assert cfg.actions.backend == "auto"
-    assert cfg.detector.model_path.name == "hand_landmarker.task"
-    assert "Right" in cfg.bindings
-    assert "Left" in cfg.bindings
-    assert "Any" in cfg.bindings
+def test_load_default_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    preset_cfg = build_default_config()
+    assert preset_cfg.camera.backend == "auto"
+    assert preset_cfg.actions.backend == "auto"
+    assert preset_cfg.detector.model_path.name == "hand_landmarker.task"
+    assert preset_cfg.bindings["Right"] == [
+        BindingRule(gesture="pinch", action="play_pause", fingers=("thumb", "index")),
+        BindingRule(
+            gesture="pinch", action="volume_mute", fingers=("thumb", "index", "middle")
+        ),
+        BindingRule(
+            gesture="pinch_wheel",
+            action="volume",
+            fingers=("thumb", "index"),
+            threshold=0.12,
+        ),
+        BindingRule(
+            gesture="pinch_swipe_horizontal",
+            action="media_track",
+            fingers=("thumb", "index"),
+            threshold=0.05,
+        ),
+    ]
+    assert preset_cfg.bindings["Left"] == [
+        BindingRule(
+            gesture="pose_swipe_horizontal",
+            action="workspace",
+            fingers=("index", "middle"),
+            threshold=0.08,
+        ),
+        BindingRule(
+            gesture="pose_swipe_horizontal",
+            action="browser_tab",
+            fingers=("index", "middle", "ring"),
+            threshold=0.05,
+        ),
+        BindingRule(
+            gesture="pose_swipe_horizontal",
+            action="window_switch",
+            fingers=("thumb", "index", "middle"),
+            threshold=0.05,
+        ),
+    ]
+
+    # Missing default config auto-generates config/local.toml without overwriting user edits.
+    local_cfg_path = tmp_path / "config" / "local.toml"
+    monkeypatch.setattr("src.config.loader.DEFAULT_CONFIG_PATH", local_cfg_path)
+    monkeypatch.setattr("src.config.defaults.DEFAULT_CONFIG_PATH", local_cfg_path)
+
+    loaded = load_config()
+    assert local_cfg_path.is_file()
+    assert loaded == preset_cfg
+
+    custom_text = '[camera]\nindex = 3\n[[bindings.Any]]\ngesture = "pinch"\nfingers = [1, 1, 0, 0, 0]\naction = "play_pause"\n'
+    local_cfg_path.write_text(custom_text, encoding="utf-8")
+    ensure_config_file()
+    assert local_cfg_path.read_text(encoding="utf-8") == custom_text
+    assert load_config().camera.index == 3
 
 
 def test_load_custom_toml_inherits_defaults_and_parses_custom_and_profiles(
@@ -85,7 +137,7 @@ action = "mic_mute"
     cfg = load_config(custom_toml)
     assert cfg.camera.index == 2
     assert cfg.camera.backend == "v4l2"
-    # Unspecified defaults inherited from config/default.toml
+    # Unspecified defaults inherited from schema dataclasses
     assert cfg.camera.width == 640
     assert cfg.actions.backend == "auto"
     assert cfg.actions.custom["open_term"] == CustomActionSpec(

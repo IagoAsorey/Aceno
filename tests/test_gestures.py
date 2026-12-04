@@ -6,8 +6,8 @@ import math
 
 import pytest
 
-from src.config.loader import load_config
-from src.config.schema import BindingRule, DEFAULT_CONFIG_PATH, GestureConfig
+from src.config.defaults import build_default_config
+from src.config.schema import BindingRule, GestureConfig
 from src.core.types import AXIS_GESTURES, HandData, Landmark
 from src.gestures import movements, pinch, pose, poses
 from src.gestures.registry import GestureRegistry
@@ -265,10 +265,10 @@ def test_pinch_and_pose_recognizers(fake_clock: FakeClock) -> None:
 
 
 def test_gesture_registry_builds_and_deduplicates() -> None:
-    cfg = load_config(DEFAULT_CONFIG_PATH)
+    cfg = build_default_config()
     reg = GestureRegistry()
     built = reg.build_for_bindings(cfg.bindings, cfg.gestures)
-    assert len(built) == 4
+    assert len(built) == 7
     assert reg.spec_key_for_event("pinch_wheel_right") == "pinch_wheel"
     assert "pose_wheel" not in AXIS_GESTURES
     assert reg.spec_key_for_event("pose_wheel_right") is None

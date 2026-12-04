@@ -8,6 +8,7 @@ from pathlib import Path
 import tomllib
 from typing import Any, Callable, Optional, TypeVar
 
+from src.config.defaults import ensure_config_file
 from src.config.schema import (
     BASE_DIR,
     DEFAULT_CONFIG_PATH,
@@ -147,37 +148,6 @@ def _parse_profiles(
     return parsed
 
 
-def _merge_toml_sections(
-    base_data: dict[str, Any], override_data: dict[str, Any]
-) -> dict[str, Any]:
-    """Merges top-level TOML tables so custom configs inherit unspecified defaults."""
-    merged: dict[str, Any] = dict(base_data)
-    for section in (
-        "camera",
-        "ui",
-        "detector",
-        "processing",
-        "gestures",
-        "actions",
-        "bindings",
-        "profiles",
-    ):
-        base_sec = base_data.get(section)
-        user_sec = override_data.get(section)
-        if isinstance(base_sec, dict) and isinstance(user_sec, dict):
-            combined = {**base_sec, **user_sec}
-            if (
-                section == "actions"
-                and isinstance(base_sec.get("custom"), dict)
-                and isinstance(user_sec.get("custom"), dict)
-            ):
-                combined["custom"] = {**base_sec["custom"], **user_sec["custom"]}
-            merged[section] = combined
-        elif section in override_data:
-            merged[section] = override_data[section]
-    return merged
-
-
 def _load_section(
     section_cls: type[_SectionT],
     raw: Any,
@@ -252,18 +222,13 @@ def load_config(path: Optional[Path | str] = None) -> AppConfig:
     """Loads and validates an AppConfig from a TOML file."""
     config_path = Path(path) if path is not None else DEFAULT_CONFIG_PATH
     if not config_path.is_file():
-        raise FileNotFoundError(f"Configuration file not found: {config_path}")
+        if config_path.resolve() == DEFAULT_CONFIG_PATH.resolve():
+            ensure_config_file(config_path)
+        else:
+            raise FileNotFoundError(f"Configuration file not found: {config_path}")
 
     with config_path.open("rb") as fh:
         data = tomllib.load(fh)
-
-    if (
-        config_path.resolve() != DEFAULT_CONFIG_PATH.resolve()
-        and DEFAULT_CONFIG_PATH.is_file()
-    ):
-        with DEFAULT_CONFIG_PATH.open("rb") as base_fh:
-            base_data = tomllib.load(base_fh)
-        data = _merge_toml_sections(base_data, data)
 
     camera = _load_section(
         CameraConfig,

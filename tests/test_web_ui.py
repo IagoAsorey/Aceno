@@ -17,8 +17,9 @@ import urllib.request
 import pytest
 
 import main as cli_main
+from src.config.defaults import build_default_config, render_default_config_toml
 from src.config.loader import load_config
-from src.config.schema import ActionConfig, AppConfig, CustomActionSpec, DEFAULT_CONFIG_PATH
+from src.config.schema import ActionConfig, AppConfig, CustomActionSpec
 from src.core.types import ActionFeedback, FINGER_NAMES, FrameSnapshot, HandData, Landmark
 from src.ui.web.catalog import (
     _action_category,
@@ -33,7 +34,7 @@ from tests.conftest import FakeImage
 
 def test_web_catalog_and_validation(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("src.actions.registry.sys.platform", "linux")
-    cfg = load_config(DEFAULT_CONFIG_PATH)
+    cfg = build_default_config()
     catalog = build_catalog(cfg)
 
     assert [item["id"] for item in catalog["fingers"]] == list(FINGER_NAMES)
@@ -302,7 +303,7 @@ def test_web_ui_http_endpoints_integration(
 ) -> None:
     monkeypatch.setattr("src.actions.registry.sys.platform", "linux")
     cfg_path = tmp_path / "ui_test.toml"
-    cfg_path.write_text(DEFAULT_CONFIG_PATH.read_text(encoding="utf-8"), encoding="utf-8")
+    cfg_path.write_text(render_default_config_toml(), encoding="utf-8")
 
     saved_callbacks: list[dict[str, list[Any]]] = []
     server = create_web_server(

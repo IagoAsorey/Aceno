@@ -35,7 +35,7 @@ htmlcov/
 *.swo
 *~
 
-# Local test configuration overrides
+# User runtime configuration (auto-generated from src/config/defaults.py)
 config/local.toml
 
 # IDEs and editors

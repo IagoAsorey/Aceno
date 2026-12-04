@@ -15,6 +15,7 @@ from typing import Callable, Optional
 from urllib.parse import urlparse
 import webbrowser
 
+from src.config.defaults import ensure_config_file
 from src.config.loader import load_config
 from src.config.schema import DEFAULT_CONFIG_PATH, BindingRule
 from src.config.writer import save_bindings
@@ -329,6 +330,8 @@ def run_config_ui(
     open_browser: bool = True,
 ) -> None:
     """Runs the standalone Web Config UI server until interrupted (Ctrl+C)."""
+    if config_path.resolve() == DEFAULT_CONFIG_PATH.resolve():
+        ensure_config_file(config_path)
     server = create_web_server(config_path=config_path, host=host, port=port)
     actual_port = server.server_address[1]
     url = f"http://{host}:{actual_port}"

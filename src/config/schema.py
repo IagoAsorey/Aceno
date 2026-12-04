@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Optional
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
-DEFAULT_CONFIG_PATH = BASE_DIR / "config" / "default.toml"
+DEFAULT_CONFIG_PATH = BASE_DIR / "config" / "local.toml"
 VALID_CAMERA_BACKENDS: tuple[str, ...] = (
     "auto",
     "default",

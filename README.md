@@ -24,12 +24,12 @@ Aceno/
 │   └── workflows/
 │       └── tests.yml               # Linux & Windows CI running pytest
 ├── config/
-│   └── default.toml                # Centralized TOML settings, actions, profiles, and bindings
+│   └── local.toml                  # Auto-generated user TOML configuration (gitignored)
 ├── docs/
 │   └── MANUAL_TESTING.md           # Hardware, gesture, OS action, and Web UI QA checklist
 ├── src/
 │   ├── core/                       # Shared contracts (types.py) and GestureEngine
-│   ├── config/                     # Typed dataclasses (schema.py), loader, and atomic TOML writer
+│   ├── config/                     # Schema (schema.py), base preset (defaults.py), loader, and atomic TOML writer
 │   ├── camera/                     # FrameSource contract, cross-platform backend resolution, and OpenCVCamera
 │   ├── processing/                 # Frame preprocessing and landmark smoothing/normalization pipelines
 │   ├── detection/                  # HandDetectorBackend contract and MediaPipeHandDetector
@@ -99,19 +99,19 @@ Aceno runs in one of two mutually exclusive modes:
   ```
   - `--no-browser`: Start silently without opening a browser tab automatically (the Web UI stays available on demand at `http://127.0.0.1:8765`).
   - `--camera <index>`: Override camera device index from configuration.
-  - `--config <path>`: Path to a custom TOML file (inherits unspecified defaults from `config/default.toml`).
+  - `--config <path>`: Path to a custom TOML file (defaults to `config/local.toml`, auto-generated on first run from `src/config/defaults.py`; unspecified settings inherit schema defaults).
   - `--port <port>`: Local Web UI HTTP port (default: `8765`).
 
-## Configuration (`config/default.toml`)
+## Configuration (`config/local.toml`)
 
-Bindings map `(hand, gesture, fingers)` rules under `[[bindings.Right]]`, `[[bindings.Left]]`, or `[[bindings.Any]]`:
+On first run, Aceno creates `config/local.toml` (gitignored) from the built-in base preset in `src/config/defaults.py`. Bindings map `(hand, gesture, fingers)` rules under `[[bindings.Right]]`, `[[bindings.Left]]`, or `[[bindings.Any]]`:
 
 ```toml
 [[bindings.Right]]
 gesture = "pinch_wheel"
-fingers = [1, 1, 1, 0, 0] # [thumb, index, middle, ring, pinky]
+fingers = [1, 1, 0, 0, 0] # [thumb, index, middle, ring, pinky]
 action = "volume"
-threshold = 0.18          # Optional per-binding travel/angle threshold
+threshold = 0.12          # Optional per-binding travel/angle threshold
 step = 10                 # Optional per-binding gradual step increment
 invert = false            # Optional direction inversion for axis actions
 ```

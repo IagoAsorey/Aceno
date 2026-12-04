@@ -31,7 +31,7 @@ Use this checklist when validating changes that touch **webcam capture, lighting
   - Hand skeleton renders cleanly with distinct colors for **Left** (crimson), **Right** (cobalt), and readable HUD labels.
 - Test under **dim room lighting**:
   - Verify `auto_gamma` and `clahe` brighten the frame enough for stable hand tracking without washing out bright scenes.
-- Test **multi-OS camera backend** (`backend = "auto"` in `config/default.toml`):
+- Test **multi-OS camera backend** (`backend = "auto"` in `config/local.toml`):
   - Linux opens cleanly via V4L2 without lag.
   - Windows opens cleanly via DSHOW without long Logitech/USB initialization delays.
 

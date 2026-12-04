@@ -137,6 +137,29 @@ def replace_bindings_section(
     return "\n\n".join(parts) + "\n"
 
 
+def atomic_write_text(path: Path, content: str) -> None:
+    """Atomically writes UTF-8 text to `path` via a sibling temporary file."""
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+        tmp_path = None
+    finally:
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+
+
 def save_bindings(
     bindings: dict[str, list[BindingRule]],
     path: Path = DEFAULT_CONFIG_PATH,
@@ -152,23 +175,4 @@ def save_bindings(
     parsed_toml = tomllib.loads(updated_text)
     parse_bindings(parsed_toml.get("bindings", {}))
 
-    # Write atomically in the same directory so a concurrent reader never sees a partial file.
-    tmp_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=path.parent,
-            prefix=f".{path.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as handle:
-            tmp_path = Path(handle.name)
-            handle.write(updated_text)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(tmp_path, path)
-        tmp_path = None
-    finally:
-        if tmp_path is not None and tmp_path.exists():
-            tmp_path.unlink(missing_ok=True)
+    atomic_write_text(path, updated_text)

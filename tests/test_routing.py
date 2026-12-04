@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from src.config.loader import load_config
-from src.config.schema import DEFAULT_CONFIG_PATH, BindingRule
+from src.config.defaults import build_default_config
+from src.config.schema import BindingRule
 from src.core.types import GestureEvent
 from src.routing.router import GestureRouter
 
@@ -69,10 +69,16 @@ def test_router_set_bindings_and_default_config() -> None:
         GestureEvent(hand_label="Left", name="pinch", fingers=("thumb", "index"))
     ) == (rule, None)
 
-    cfg = load_config(DEFAULT_CONFIG_PATH)
+    cfg = build_default_config()
     cfg_router = GestureRouter(cfg.bindings)
-    resolved = cfg_router.resolve_rule(
-        GestureEvent(hand_label="Right", name="pinch_wheel_left", fingers=("thumb", "index", "middle"))
+    resolved_right = cfg_router.resolve_rule(
+        GestureEvent(hand_label="Right", name="pinch_wheel_left", fingers=("thumb", "index"))
     )
-    assert resolved is not None
-    assert resolved[0].action == "volume" and resolved[1] is False
+    assert resolved_right is not None
+    assert resolved_right[0].action == "volume" and resolved_right[1] is False
+
+    resolved_left = cfg_router.resolve_rule(
+        GestureEvent(hand_label="Left", name="pose_swipe_right", fingers=("index", "middle"))
+    )
+    assert resolved_left is not None
+    assert resolved_left[0].action == "workspace" and resolved_left[1] is True
