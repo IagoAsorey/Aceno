@@ -22,7 +22,13 @@ Aceno/
 ├── .github/
 │   ├── pull_request_template.md    # PR checklist for automated and manual QA
 │   └── workflows/
+│       ├── release.yml             # Tag-triggered multi-OS packaging & GitHub Release pipeline
 │       └── tests.yml               # Linux & Windows CI running pytest
+├── scripts/
+│   ├── aceno.spec                  # PyInstaller --onedir build specification
+│   ├── aceno.svg                   # Application icon for Linux AppImage
+│   ├── build_release.py            # Cross-platform build, smoke test & artifact packager
+│   └── download_model.py           # MediaPipe model downloader with SHA-256 verification
 ├── config/
 │   └── local.toml                  # Auto-generated user TOML configuration (gitignored)
 ├── docs/
@@ -143,3 +149,28 @@ GitHub Actions (`.github/workflows/tests.yml`) runs `pytest -v` automatically on
 ### Manual Hardware & OS QA
 
 For testing real webcam capture, low-light preprocessing, gesture ergonomics, real desktop actions, and Web UI interactions, follow the checklist in `docs/MANUAL_TESTING.md`.
+
+## Packaging & Releases
+
+Aceno uses a single codebase to produce standalone multi-OS releases automatically via GitHub Actions (`.github/workflows/release.yml`):
+
+- **Windows:** `Aceno-<tag>-windows-x64.zip` (portable bundle containing `aceno.exe`, Web UI assets, and `hand_landmarker.task`).
+- **Linux:** `Aceno-<tag>-linux-x86_64.AppImage` (portable single-file AppImage containing the full runtime and `hand_landmarker.task`).
+- **Offline & read-only safe:** Packaged builds load the bundled model offline and store user configuration in standard OS user directories (`~/.config/aceno/local.toml` on Linux, `%APPDATA%\Aceno\local.toml` on Windows).
+
+### Publishing a New Release
+
+1. Merge `develop` into `main` and ensure `[project].version` in `pyproject.toml` matches the release version (e.g. `1.0.0`).
+2. Create and push an annotated semantic version tag on `main`:
+   ```bash
+   git checkout main && git pull
+   git tag -a v1.0.0 -m "Release v1.0.0"
+   git push origin v1.0.0
+   ```
+3. `.github/workflows/release.yml` automatically validates the tag against `main` and `pyproject.toml`, runs `pytest` on Linux and Windows, builds and smoke-tests both artifacts, generates `SHA256SUMS.txt`, and publishes a unified GitHub Release.
+
+To test packaging locally:
+```bash
+pip install -e . pyinstaller
+python scripts/build_release.py
+```

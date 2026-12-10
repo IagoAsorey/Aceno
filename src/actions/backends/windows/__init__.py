@@ -16,18 +16,21 @@ class WindowsActionBackend(ActionBackend):
     """Action backend that auto-discovers Windows 11/10 action modules."""
 
     name = "windows"
+    _BUILTIN_MODULES: tuple[str, ...] = ("audio", "brightness", "microphone", "windows")
 
     def build_actions(
         self, action_cfg: ActionConfig
     ) -> dict[str, BaseAction | AxisAction]:
-        """Discovers sibling modules exposing `build_actions(action_cfg)`."""
+        """Discovers sibling modules exposing `build_actions(action_cfg)` (source & frozen safe)."""
+        discovered = {
+            module_info.name
+            for module_info in pkgutil.iter_modules(__path__)
+            if not module_info.name.startswith("_")
+        }
+        module_names = sorted(discovered | set(self._BUILTIN_MODULES))
         actions: dict[str, BaseAction | AxisAction] = {}
-        for module_info in sorted(
-            pkgutil.iter_modules(__path__), key=lambda info: info.name
-        ):
-            if module_info.name.startswith("_"):
-                continue
-            module = importlib.import_module(f"{__name__}.{module_info.name}")
+        for module_name in module_names:
+            module = importlib.import_module(f"{__name__}.{module_name}")
             builder = getattr(module, "build_actions", None)
             if not callable(builder):
                 continue
