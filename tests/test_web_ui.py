@@ -157,7 +157,7 @@ def test_web_catalog_grouping_ordering_and_clean_labels(
 
     # Flat OS backend modules (e.g. backends.windows) must not match the 'windows' category.
     FlatWinAction = type("FlatWinAction", (), {"__module__": "src.actions.backends.windows"})
-    PkgWinAction = type("PkgWinAction", (), {"__module__": "src.actions.backends.omarchy.windows"})
+    PkgWinAction = type("PkgWinAction", (), {"__module__": "src.actions.backends.linux.windows"})
     WinAudioAction = type("WinAudioAction", (), {"__module__": "src.actions.backends.windows.audio"})
     assert _action_category("vol", FlatWinAction(), None, set()) == "other"
     assert _action_category("ws", PkgWinAction(), None, set()) == "windows"

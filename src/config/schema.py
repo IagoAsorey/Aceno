@@ -115,6 +115,7 @@ class ActionConfig:
     backend: str = "auto"
     volume_step: int = 10
     brightness_step: int = 10
+    providers: dict[str, str] = field(default_factory=dict)
     custom: dict[str, CustomActionSpec] = field(default_factory=dict)
 
 

@@ -41,10 +41,10 @@ Use this checklist when validating changes that touch **webcam capture, lighting
 - **Fast hand movement & dropout:** brief single-frame tracking glitches do not reset active wheel/swipe anchors prematurely (`dropout_grace_frames`).
 - **Two hands simultaneously:** Right and Left hands track independently without flickering or swapping labels.
 
-## 5. Real OS Actions (`Omarchy / Hyprland` & Future Windows Backend)
-- **Audio & Media:** `volume` (+/- with custom `step`), `volume_mute`, `play_pause`, `media_track` (next/prev).
+## 5. Real OS Actions (`Linux` & `Windows` Backends)
+- **Audio & Media:** `volume` (+/- with custom `step`), `volume_mute`, `play_pause`, `media_track` (next/prev via `playerctl` or D-Bus MPRIS on Linux, Win32 media keys on Windows).
 - **Display & Mic:** `brightness`, `mic_mute`.
-- **Windows, Workspaces & Tabs:** `workspace` (`m+1`/`m-1`), `window_switch` (Alt+Tab cycling), `browser_tab` (Ctrl+Tab cycling).
+- **Windows, Workspaces & Tabs:** `workspace` (next/prev), `window_switch` (window cycling), `browser_tab` (Ctrl+Tab cycling).
 
 ## 6. Web UI UX & Hot-Reload
 - Switch between system **light and dark** themes and confirm contrast and hand colors remain legible.

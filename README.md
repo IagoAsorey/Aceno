@@ -12,7 +12,7 @@ Control your desktop system in real time by mapping left, right, and two-hand we
   - Adaptive system light/dark theme with hand-coded colors (crimson for left, cobalt for right, violet for both and brand controls).
   - Sticky control sidebar with an on-demand collapsible MJPEG camera preview rendering hand skeletons and HUD overlays in the same hand colors.
   - Atomic TOML persistence (`src/config/writer.py`) preserving file comments and hot-reloading active `GestureEngine` bindings immediately on save.
-- **Extensible OS Backends, Custom Actions & Profiles:** Auto-discovered `omarchy` action modules (audio/media, display brightness, microphone, Hyprland window controls), user-defined `[actions.custom.<name>]` shell commands, and switchable `[profiles.*]` binding sets.
+- **Extensible OS Backends, Custom Actions & Profiles:** Auto-discovered cross-distro `linux` action modules (PipeWire/PulseAudio/ALSA audio & mic, `playerctl`/D-Bus MPRIS media, `brightnessctl`/`light`/logind display brightness, and extensible desktop providers starting with Hyprland), user-defined `[actions.custom.<name>]` shell commands, and switchable `[profiles.*]` binding sets.
 - **Layered Modular Pipeline:** Decoupled camera capture, frame/landmark preprocessing (`auto_gamma`, `clahe`, `one_euro`, `hand_scale`), MediaPipe detection, gesture tracking, routing, OS actions, and visualizers with adaptive low-FPS idle throttling.
 
 ## Project Structure
@@ -39,7 +39,7 @@ Aceno/
 │   │   ├── base.py                 # BaseAction, AxisAction, CommandAction, CallbackAction
 │   │   ├── registry.py             # OS auto-detection backend registry and custom command wiring
 │   │   └── backends/
-│   │       └── omarchy/            # Auto-discovered audio, brightness, microphone, and window actions
+│   │       └── linux/              # Cross-distro Linux audio, brightness, microphone, and desktop actions
 │   └── ui/
 │       ├── base.py                 # BaseVisualizer contract
 │       ├── opencv_hud.py           # Hand skeleton and HUD overlay renderer
@@ -59,7 +59,11 @@ Aceno/
 
 - Python 3.11+
 - Webcam
-- Linux with Omarchy / Hyprland utilities (`omarchy-audio-output-volume`, `omarchy-audio-input-mute`, `omarchy-brightness-display`, `omarchy-shell`, `hyprctl`, `wtype`)
+- Linux utilities (auto-detected with graceful fallbacks):
+  - Audio & microphone: `wpctl` (PipeWire) or `pactl` (PulseAudio) or `amixer` (ALSA)
+  - Media playback: `playerctl` or native D-Bus MPRIS (`gdbus` / `dbus-send`)
+  - Display brightness: `brightnessctl` or `light` or `busctl` (systemd-logind)
+  - Window/workspace/tab switching (v1): Hyprland (`hyprctl`) + `wtype`
 
 ## Installation
 

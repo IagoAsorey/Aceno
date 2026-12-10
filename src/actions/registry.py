@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from typing import Optional
 
-from src.actions.backends.omarchy import OmarchyActionBackend
+from src.actions.backends.linux import LinuxActionBackend
 from src.actions.base import ActionBackend, AxisAction, BaseAction, CommandAction
 from src.config.schema import ActionConfig
 
@@ -16,7 +16,7 @@ class ActionBackendRegistry:
     def __init__(self, register_defaults: bool = True) -> None:
         self._backends: dict[str, ActionBackend] = {}
         if register_defaults:
-            self.register(OmarchyActionBackend())
+            self.register(LinuxActionBackend())
 
     def register(self, backend: ActionBackend) -> None:
         """Registers an ActionBackend instance by its `.name`."""
@@ -30,7 +30,7 @@ class ActionBackendRegistry:
         if normalized == "auto":
             plat = (platform or sys.platform).lower()
             if plat.startswith("linux"):
-                return "omarchy"
+                return "linux"
             if plat.startswith("win"):
                 return "windows"
             raise ValueError(

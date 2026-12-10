@@ -131,7 +131,7 @@ class AxisCommandAction(AxisAction):
 
 
 class ActionBackend(ABC):
-    """Interface for OS-specific action backends (e.g. omarchy, linux, windows)."""
+    """Interface for OS-specific action backends (e.g. linux, windows)."""
 
     name: str
 

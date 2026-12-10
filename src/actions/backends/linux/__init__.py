@@ -1,4 +1,4 @@
-"""Omarchy Linux action backend with automatic module discovery."""
+"""Cross-distro Linux action backend with automatic module discovery."""
 
 from __future__ import annotations
 
@@ -12,10 +12,10 @@ if TYPE_CHECKING:
     from src.config.schema import ActionConfig
 
 
-class OmarchyActionBackend(ActionBackend):
-    """Action backend that auto-discovers Omarchy/Hyprland action modules."""
+class LinuxActionBackend(ActionBackend):
+    """Action backend that auto-discovers cross-distro Linux action modules."""
 
-    name = "omarchy"
+    name = "linux"
 
     def build_actions(
         self, action_cfg: ActionConfig

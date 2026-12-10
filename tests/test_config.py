@@ -114,6 +114,10 @@ backend = " V4L2 "
 [actions]
 backend = " AUTO "
 
+[actions.providers]
+audio = " PACTL "
+desktop = " hyprland-classic "
+
 [actions.custom.open_term]
 command = ["alacritty", "-e", "bash"]
 label = "TERMINAL"
@@ -140,6 +144,7 @@ action = "mic_mute"
     # Unspecified defaults inherited from schema dataclasses
     assert cfg.camera.width == 640
     assert cfg.actions.backend == "auto"
+    assert cfg.actions.providers == {"audio": "pactl", "desktop": "hyprland-classic"}
     assert cfg.actions.custom["open_term"] == CustomActionSpec(
         command=("alacritty", "-e", "bash"),
         label="TERMINAL",
@@ -173,6 +178,7 @@ def test_load_config_validation_errors(tmp_path: Path) -> None:
         "[camera]\nwidth = 0\n",
         "[actions]\nvolume_step = -1\n",
         '[actions]\nbackend = ""\n',
+        '[actions.providers]\naudio = ""\n',
         '[actions.custom.bad]\ncommand = []\n',
         '[[bindings.Right]]\ngesture = "pinch"\nfingers = [1, 2, 0, 0, 0]\naction = "play_pause"\n',
         '[[bindings.Right]]\ngesture = "pinch"\nstep = 0\naction = "play_pause"\n',

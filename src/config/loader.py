@@ -101,6 +101,24 @@ def parse_bindings(raw_bindings: dict[str, Any]) -> dict[str, list[BindingRule]]
     return parsed
 
 
+def _parse_action_providers(raw_providers: Any) -> dict[str, str]:
+    """Validates and parses optional [actions.providers] overrides from TOML data."""
+    if not raw_providers:
+        return {}
+    if not isinstance(raw_providers, dict):
+        raise ValueError("'actions.providers' must be a table mapping categories to provider names.")
+
+    parsed: dict[str, str] = {}
+    for category, provider in raw_providers.items():
+        cat = str(category).strip().lower()
+        if not isinstance(provider, str) or not provider.strip():
+            raise ValueError(
+                f"'actions.providers.{category}' must be a non-empty string."
+            )
+        parsed[cat] = provider.strip().lower()
+    return parsed
+
+
 def _parse_custom_actions(raw_custom: Any) -> dict[str, CustomActionSpec]:
     """Validates and parses [actions.custom.<name>] tables from TOML data."""
     if not raw_custom:
@@ -255,6 +273,7 @@ def load_config(path: Optional[Path | str] = None) -> AppConfig:
         section_name="actions",
         converters={
             "backend": lambda v: str(v).strip().lower(),
+            "providers": _parse_action_providers,
             "custom": _parse_custom_actions,
         },
     )

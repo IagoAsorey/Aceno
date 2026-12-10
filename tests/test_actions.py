@@ -1,16 +1,30 @@
-"""Tests for src.actions (registry auto-detection, base contracts, and Omarchy backend)."""
+"""Tests for src.actions (registry auto-detection, base contracts, and Linux backend)."""
 
 from __future__ import annotations
 
+from pathlib import Path
 import shutil
 import subprocess
 from types import SimpleNamespace
 
 import pytest
 
-from src.actions.backends.omarchy import OmarchyActionBackend
-from src.actions.backends.omarchy.audio import VolumeAction
-from src.actions.backends.omarchy.brightness import BrightnessAction
+from src.actions.backends.linux import LinuxActionBackend
+from src.actions.backends.linux.audio import (
+    MediaControlAction,
+    MediaNextPreviousAction,
+    MediaPlayPauseAction,
+    VolumeAction,
+    VolumeMuteAction,
+)
+from src.actions.backends.linux.brightness import BrightnessAction
+from src.actions.backends.linux.microphone import MicMuteAction
+from src.actions.backends.linux.windows import (
+    HyprlandDesktopProvider,
+    UnsupportedDesktopProvider,
+    detect_hyprland_dialect,
+    resolve_desktop_provider,
+)
 from src.actions.base import AxisAction, BaseAction, CallbackAction, CommandAction
 from src.actions.registry import ActionBackendRegistry, create_actions
 from src.config.schema import ActionConfig, CustomActionSpec
@@ -18,18 +32,18 @@ from src.config.schema import ActionConfig, CustomActionSpec
 
 def test_action_backend_registry_auto_resolution_and_errors() -> None:
     reg = ActionBackendRegistry()
-    assert reg.resolve_backend_name("auto", platform="linux") == "omarchy"
+    assert reg.resolve_backend_name("auto", platform="linux") == "linux"
     assert reg.resolve_backend_name("auto", platform="win32") == "windows"
-    assert reg.resolve_backend_name(" OMARCHY ") == "omarchy"
+    assert reg.resolve_backend_name(" LINUX ") == "linux"
 
     with pytest.raises(ValueError, match="Unsupported platform"):
         reg.resolve_backend_name("auto", platform="darwin")
 
-    with pytest.raises(ValueError):
-        reg.get("auto", platform="win32")
-
     with pytest.raises(ValueError, match="Unknown action backend"):
         reg.get("nonexistent")
+
+    with pytest.raises(ValueError, match="Unknown action backend"):
+        reg.get("omarchy")
 
 
 def test_command_action_cross_platform_popen_and_callback_action(
@@ -76,10 +90,14 @@ def test_command_action_cross_platform_popen_and_callback_action(
     assert cb2.execute() == "FALLBACK"
 
 
-def test_omarchy_backend_create_actions_and_step_validation(
+def test_linux_backend_create_actions_default_providers_and_step_validation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(
+        "src.actions.backends.linux.windows.detect_hyprland_dialect",
+        lambda env=None: "classic",
+    )
     cfg = ActionConfig(
         backend="auto",
         volume_step=12,
@@ -93,37 +111,30 @@ def test_omarchy_backend_create_actions_and_step_validation(
     )
 
     reg = ActionBackendRegistry()
-    # Force Linux platform so test also passes on Windows CI
-    omarchy = reg.get("auto", platform="linux")
-    assert isinstance(omarchy, OmarchyActionBackend)
-    built = omarchy.build_actions(cfg)
+    linux_backend = reg.get("auto", platform="linux")
+    assert isinstance(linux_backend, LinuxActionBackend)
+    built = linux_backend.build_actions(cfg)
 
     expected_commands: dict[str, tuple[str, tuple[str, ...]]] = {
-        # audio.py
-        "volume_up": ("omarchy-audio-output-volume", ("+12",)),
-        "volume_down": ("omarchy-audio-output-volume", ("-12",)),
-        "volume_mute": ("omarchy-audio-output-volume", ("mute-toggle",)),
-        "play_pause": ("omarchy-shell", ("media", "playPause")),
-        "next_track": ("omarchy-shell", ("media", "next")),
-        "previous_track": ("omarchy-shell", ("media", "previous")),
-        # brightness.py
-        "brightness_up": ("omarchy-brightness-display", ("+15%",)),
-        "brightness_down": ("omarchy-brightness-display", ("15%-",)),
-        # microphone.py
-        "mic_mute": ("omarchy-audio-input-mute", ()),
-        # windows.py
-        "workspace_next": ("hyprctl", ("dispatch", 'hl.dsp.focus({ workspace = "m+1" })')),
-        "workspace_prev": ("hyprctl", ("dispatch", 'hl.dsp.focus({ workspace = "m-1" })')),
-        "window_next": (
-            "hyprctl",
-            ("--batch", "dispatch hl.dsp.window.cycle_next() ; dispatch hl.dsp.window.bring_to_top()"),
-        ),
+        # audio.py (wpctl + playerctl)
+        "volume_up": ("wpctl", ("set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "12%+")),
+        "volume_down": ("wpctl", ("set-volume", "@DEFAULT_AUDIO_SINK@", "12%-")),
+        "volume_mute": ("wpctl", ("set-mute", "@DEFAULT_AUDIO_SINK@", "toggle")),
+        "play_pause": ("playerctl", ("play-pause",)),
+        "next_track": ("playerctl", ("next",)),
+        "previous_track": ("playerctl", ("previous",)),
+        # brightness.py (brightnessctl)
+        "brightness_up": ("brightnessctl", ("set", "+15%")),
+        "brightness_down": ("brightnessctl", ("set", "15%-")),
+        # microphone.py (wpctl)
+        "mic_mute": ("wpctl", ("set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle")),
+        # windows.py (classic Hyprland + wtype)
+        "workspace_next": ("hyprctl", ("dispatch", "workspace", "m+1")),
+        "workspace_prev": ("hyprctl", ("dispatch", "workspace", "m-1")),
+        "window_next": ("hyprctl", ("--batch", "dispatch cyclenext ; dispatch bringactivetotop")),
         "window_prev": (
             "hyprctl",
-            (
-                "--batch",
-                'dispatch hl.dsp.window.alter_zorder({ mode = "bottom" }) ; dispatch hl.dsp.window.cycle_next({ next = false })',
-            ),
+            ("--batch", "dispatch alterzorder bottom ; dispatch cyclenext prev"),
         ),
         "tab_next": ("wtype", ("-M", "ctrl", "-k", "Tab", "-m", "ctrl")),
         "tab_prev": (
@@ -142,14 +153,10 @@ def test_omarchy_backend_create_actions_and_step_validation(
     }
 
     assert set(built.keys()) == set(expected_commands.keys()) | set(axis_pairs.keys())
-    assert "window_fullscreen" not in built
-    assert "window_close" not in built
-    assert "nightlight_toggle" not in built
-    assert "window_float" not in built
 
     for action_name, (expected_bin, expected_args) in expected_commands.items():
         action = built[action_name]
-        assert isinstance(action, CommandAction)
+        assert isinstance(action, BaseAction)
         assert action.binary_name == expected_bin
         assert action.args == expected_args
 
@@ -159,20 +166,211 @@ def test_omarchy_backend_create_actions_and_step_validation(
         assert axis.positive is built[pos_name]
         assert axis.negative is built[neg_name]
 
-    # On Linux, create_actions("auto") selects omarchy and injects custom commands
+    # On Linux, create_actions("auto") selects linux backend and injects custom commands
     monkeypatch.setattr("src.actions.registry.sys.platform", "linux")
     all_actions = create_actions(cfg)
     assert isinstance(all_actions["open_term"], CommandAction)
     assert all_actions["open_term"].args == ("-e", "zsh")
     assert all_actions["volume"].step == 12
-    assert all_actions["volume"].with_step(5).positive.args == ("+5",)
-    assert all_actions["volume"].with_step(5).negative.args == ("-5",)
+    assert all_actions["volume"].with_step(5).positive.args == (
+        "set-volume",
+        "-l",
+        "1.0",
+        "@DEFAULT_AUDIO_SINK@",
+        "5%+",
+    )
+    assert all_actions["volume"].with_step(5).negative.args == (
+        "set-volume",
+        "@DEFAULT_AUDIO_SINK@",
+        "5%-",
+    )
     assert all_actions["brightness"].step == 15
-    assert all_actions["brightness"].with_step(8).positive.args == ("+8%",)
-    assert all_actions["brightness"].with_step(8).negative.args == ("8%-",)
+    assert all_actions["brightness"].with_step(8).positive.args == ("set", "+8%")
+    assert all_actions["brightness"].with_step(8).negative.args == ("set", "8%-")
 
     for bad_step in (0, -3):
         with pytest.raises(ValueError):
             VolumeAction(step=bad_step)
         with pytest.raises(ValueError):
             BrightnessAction(step=bad_step)
+
+
+def test_linux_audio_mic_brightness_provider_fallbacks_and_overrides(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Auto-fallback to pactl when wpctl is missing
+    monkeypatch.setattr(
+        shutil,
+        "which",
+        lambda name: f"/usr/bin/{name}" if name in {"pactl", "light"} else None,
+    )
+    vol = VolumeAction(step=7)
+    assert vol.provider == "pactl"
+    assert vol.positive.args == ("set-sink-volume", "@DEFAULT_SINK@", "+7%")
+    assert vol.negative.args == ("set-sink-volume", "@DEFAULT_SINK@", "-7%")
+    assert vol.with_step(3).provider == "pactl"
+    assert vol.with_step(3).positive.args == ("set-sink-volume", "@DEFAULT_SINK@", "+3%")
+    assert VolumeMuteAction().args == ("set-sink-mute", "@DEFAULT_SINK@", "toggle")
+    assert MicMuteAction().args == ("set-source-mute", "@DEFAULT_SOURCE@", "toggle")
+
+    bright = BrightnessAction(step=9)
+    assert bright.provider == "light"
+    assert bright.positive.args == ("-A", "9")
+    assert bright.negative.args == ("-U", "9")
+    assert bright.with_step(4).positive.args == ("-A", "4")
+
+    # Explicit ALSA override
+    vol_alsa = VolumeAction(step=5, provider="amixer")
+    assert vol_alsa.provider == "amixer"
+    assert vol_alsa.positive.args == ("set", "Master", "5%+")
+    assert VolumeMuteAction(provider="amixer").args == ("set", "Master", "toggle")
+    assert MicMuteAction(provider="amixer").args == ("set", "Capture", "toggle")
+
+    # Logind busctl brightness fallback with sysfs calculation & clamping
+    bl_dir = tmp_path / "backlight"
+    dev = bl_dir / "amdgpu_bl1"
+    dev.mkdir(parents=True)
+    (dev / "brightness").write_text("50\n", encoding="utf-8")
+    (dev / "max_brightness").write_text("100\n", encoding="utf-8")
+
+    monkeypatch.setattr(
+        shutil,
+        "which",
+        lambda name: "/usr/bin/busctl" if name == "busctl" else None,
+    )
+    popen_cmds: list[list[str]] = []
+    monkeypatch.setattr(
+        subprocess,
+        "Popen",
+        lambda cmd, **_kw: popen_cmds.append(cmd),
+    )
+
+    logind_bright = BrightnessAction(step=20, provider="logind", sysfs_dir=bl_dir)
+    assert logind_bright.provider == "busctl"
+    assert logind_bright.positive.execute() == "BRIGHTNESS +"
+    assert popen_cmds[-1] == [
+        "/usr/bin/busctl",
+        "call",
+        "org.freedesktop.login1",
+        "/org/freedesktop/login1/session/auto",
+        "org.freedesktop.login1.Session",
+        "SetBrightness",
+        "ssu",
+        "backlight",
+        "amdgpu_bl1",
+        "70",
+    ]
+    assert logind_bright.negative.execute() == "BRIGHTNESS -"
+    assert popen_cmds[-1][-1] == "30"
+
+    # Unknown provider raises ValueError
+    with pytest.raises(ValueError, match="Unknown Linux audio provider"):
+        VolumeAction(provider="nonexistent")
+    with pytest.raises(ValueError, match="Unknown Linux brightness provider"):
+        BrightnessAction(provider="nonexistent")
+
+
+def test_linux_media_dbus_mpris_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # No playerctl installed -> auto-selects gdbus MPRIS
+    monkeypatch.setattr(
+        shutil,
+        "which",
+        lambda name: "/usr/bin/gdbus" if name == "gdbus" else None,
+    )
+    run_calls: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **_kwargs: object) -> SimpleNamespace:
+        run_calls.append(cmd)
+        joined = " ".join(cmd)
+        if "ListNames" in joined:
+            return SimpleNamespace(
+                returncode=0,
+                stdout="(['org.mpris.MediaPlayer2.vlc', 'org.mpris.MediaPlayer2.spotify'],)",
+            )
+        if "PlaybackStatus" in joined:
+            if "spotify" in joined:
+                return SimpleNamespace(returncode=0, stdout="(<'Playing'>,)")
+            return SimpleNamespace(returncode=0, stdout="(<'Paused'>,)")
+        return SimpleNamespace(returncode=0, stdout="()")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    play_pause = MediaPlayPauseAction(run_async=False)
+    assert play_pause.provider == "gdbus"
+    assert play_pause.execute() == "PLAY / PAUSE"
+    assert run_calls[-1] == [
+        "/usr/bin/gdbus",
+        "call",
+        "--session",
+        "--dest",
+        "org.mpris.MediaPlayer2.spotify",
+        "--object-path",
+        "/org/mpris/MediaPlayer2",
+        "--method",
+        "org.mpris.MediaPlayer2.Player.PlayPause",
+    ]
+
+    # Explicit dbus-send provider
+    monkeypatch.setattr(
+        shutil,
+        "which",
+        lambda name: "/usr/bin/dbus-send" if name == "dbus-send" else None,
+    )
+    run_calls.clear()
+    media_axis = MediaNextPreviousAction(provider="dbus", run_async=False)
+    assert media_axis.provider == "dbus-send"
+    assert media_axis.positive.execute() == "NEXT TRACK"
+    assert run_calls[-1] == [
+        "/usr/bin/dbus-send",
+        "--session",
+        "--type=method_call",
+        "--dest=org.mpris.MediaPlayer2.spotify",
+        "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player.Next",
+    ]
+
+    with pytest.raises(ValueError, match="Unsupported MPRIS method"):
+        MediaControlAction("InvalidMethod", label="BAD")
+
+
+def test_linux_desktop_provider_hyprland_dialects_and_unsupported_fallback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+
+    # Dialect detection: lua file present -> lua, absent -> classic
+    lua_file = tmp_path / "hyprland.lua"
+    assert detect_hyprland_dialect(lua_config_paths=(lua_file,)) == "classic"
+    lua_file.write_text("-- lua config\n", encoding="utf-8")
+    assert detect_hyprland_dialect(lua_config_paths=(lua_file,)) == "lua"
+
+    # Explicit hyprland-lua provider
+    lua_provider = resolve_desktop_provider("hyprland-lua")
+    assert isinstance(lua_provider, HyprlandDesktopProvider)
+    assert lua_provider.dialect == "lua"
+    assert lua_provider.build_workspace_action().positive.args == (
+        "dispatch",
+        'hl.dsp.focus({ workspace = "m+1" })',
+    )
+    assert lua_provider.build_window_switch_action().negative.args == (
+        "--batch",
+        'dispatch hl.dsp.window.alter_zorder({ mode = "bottom" }) ; dispatch hl.dsp.window.cycle_next({ next = false })',
+    )
+
+    # Unsupported DE degrades gracefully to no-ops
+    unsupported = resolve_desktop_provider(
+        "auto",
+        env={"XDG_CURRENT_DESKTOP": "GNOME"},
+        which=lambda _name: None,
+    )
+    assert isinstance(unsupported, UnsupportedDesktopProvider)
+    assert unsupported.build_workspace_action().positive.execute() == "WORKSPACE +"
+    assert unsupported.build_window_switch_action().negative.execute() == "PREV WINDOW"
+    assert unsupported.build_browser_tab_action().positive.execute() == "NEXT TAB"
+
+    with pytest.raises(ValueError, match="Unknown Linux desktop provider"):
+        resolve_desktop_provider("unknown_wm")

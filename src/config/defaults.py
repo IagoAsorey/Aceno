@@ -74,6 +74,13 @@ _TOML_HELP_COMMENTS = """\
 #                  window_switch (axis), window_next, window_prev,
 #                  browser_tab (axis), tab_next, tab_prev
 #
+# Optional Linux provider overrides (defaults to "auto"):
+# [actions.providers]
+# audio = "wpctl"           # auto | wpctl | pactl | amixer
+# media = "dbus"            # auto | playerctl | dbus | gdbus | dbus-send
+# brightness = "brightnessctl"  # auto | brightnessctl | light | logind
+# desktop = "hyprland"      # auto | hyprland | hyprland-classic | hyprland-lua
+#
 # Custom CLI action example:
 # [actions.custom.open_terminal]
 # command = ["alacritty"]
@@ -140,7 +147,11 @@ def render_default_config_toml() -> str:
         _render_dataclass_section("detector", DetectorConfig()),
         _render_dataclass_section("processing", ProcessingConfig()),
         _render_dataclass_section("gestures", GestureConfig()),
-        _render_dataclass_section("actions", ActionConfig(), skip_fields=frozenset({"custom"})),
+        _render_dataclass_section(
+            "actions",
+            ActionConfig(),
+            skip_fields=frozenset({"providers", "custom"}),
+        ),
         _TOML_HELP_COMMENTS,
         format_bindings_toml(DEFAULT_BINDINGS),
     ]
