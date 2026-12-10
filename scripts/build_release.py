@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import tomllib
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -99,7 +100,11 @@ def smoke_test_binary(executable: Path, *, timeout_sec: float = 15.0) -> None:
 
     port = _find_free_port()
     with tempfile.TemporaryDirectory(prefix="aceno-smoke-") as tmp_dir:
-        cfg_path = Path(tmp_dir) / "local.toml"
+        smoke_env = os.environ.copy()
+        smoke_env["XDG_CONFIG_HOME"] = tmp_dir
+        smoke_env["XDG_CACHE_HOME"] = tmp_dir
+        smoke_env["APPDATA"] = tmp_dir
+        smoke_env["LOCALAPPDATA"] = tmp_dir
         proc = subprocess.Popen(
             [
                 str(executable),
@@ -107,15 +112,14 @@ def smoke_test_binary(executable: Path, *, timeout_sec: float = 15.0) -> None:
                 "--no-browser",
                 "--port",
                 str(port),
-                "--config",
-                str(cfg_path),
             ],
+            env=smoke_env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
         try:
             deadline = time.monotonic() + timeout_sec
-            last_error: Exception | None = None
+            last_error: str | None = None
             state_payload: dict[str, object] | None = None
             while time.monotonic() < deadline:
                 if proc.poll() is not None:
@@ -131,12 +135,27 @@ def smoke_test_binary(executable: Path, *, timeout_sec: float = 15.0) -> None:
                         if resp.status == 200:
                             state_payload = json.loads(resp.read().decode("utf-8"))
                             break
+                except urllib.error.HTTPError as exc:
+                    body = exc.read().decode(errors="replace")
+                    last_error = f"{exc}: {body}"
+                    time.sleep(0.2)
                 except Exception as exc:
-                    last_error = exc
+                    last_error = str(exc)
                     time.sleep(0.2)
 
             if state_payload is None:
                 raise RuntimeError(f"Timed out waiting for Web UI /api/state: {last_error}")
+
+            config_path_str = str(state_payload.get("config_path", ""))
+            if not config_path_str or not Path(config_path_str).is_file():
+                raise RuntimeError(
+                    f"Smoke test failed: auto-generated config file missing ({config_path_str!r})."
+                )
+            if Path(tmp_dir).resolve() not in Path(config_path_str).resolve().parents:
+                raise RuntimeError(
+                    f"Smoke test failed: config was not written inside isolated user config dir "
+                    f"({config_path_str} not under {tmp_dir})."
+                )
 
             catalog = state_payload.get("catalog", {})
             actions = catalog.get("actions", []) if isinstance(catalog, dict) else []
