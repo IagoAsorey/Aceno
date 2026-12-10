@@ -7,6 +7,7 @@ import io
 from pathlib import Path
 import pkgutil
 import stat
+import sys
 import urllib.request
 import zipfile
 
@@ -116,7 +117,8 @@ def test_package_windows_zip_and_linux_appdir(tmp_path: Path) -> None:
     assert (appdir / "aceno.svg").is_file()
     assert (appdir / "usr" / "bin" / "aceno").is_file()
     assert (appdir / "AppRun").is_file()
-    assert bool((appdir / "AppRun").stat().st_mode & stat.S_IXUSR)
+    if sys.platform != "win32":
+        assert bool((appdir / "AppRun").stat().st_mode & stat.S_IXUSR)
 
 
 def test_release_workflow_and_spec_exist() -> None:
