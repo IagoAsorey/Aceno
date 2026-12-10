@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import sys
 from typing import Optional
 
-from src.actions.backends.omarchy import OmarchyActionBackend
+from src.actions.backends.linux import LinuxActionBackend
+from src.actions.backends.windows import WindowsActionBackend
 from src.actions.base import ActionBackend, AxisAction, BaseAction, CommandAction
 from src.config.schema import ActionConfig
 
@@ -15,22 +17,32 @@ class ActionBackendRegistry:
     def __init__(self, register_defaults: bool = True) -> None:
         self._backends: dict[str, ActionBackend] = {}
         if register_defaults:
-            self.register(OmarchyActionBackend())
+            self.register(LinuxActionBackend())
+            self.register(WindowsActionBackend())
 
     def register(self, backend: ActionBackend) -> None:
         """Registers an ActionBackend instance by its `.name`."""
         self._backends[backend.name] = backend
 
-    def resolve_backend_name(self, name: str) -> str:
+    def resolve_backend_name(
+        self, name: str, platform: Optional[str] = None
+    ) -> str:
         """Resolves backend aliases such as 'auto' to a concrete backend name."""
-        if name == "auto":
-            # Extension point for future platform-based selection (e.g. linux / windows)
-            return "omarchy"
-        return name
+        normalized = name.strip().lower()
+        if normalized == "auto":
+            plat = (platform or sys.platform).lower()
+            if plat.startswith("linux"):
+                return "linux"
+            if plat.startswith("win"):
+                return "windows"
+            raise ValueError(
+                f"Unsupported platform '{plat}' for automatic action backend selection."
+            )
+        return normalized
 
-    def get(self, name: str) -> ActionBackend:
+    def get(self, name: str, platform: Optional[str] = None) -> ActionBackend:
         """Returns the registered backend for `name` (or raises ValueError if unknown)."""
-        resolved = self.resolve_backend_name(name)
+        resolved = self.resolve_backend_name(name, platform=platform)
         backend = self._backends.get(resolved)
         if backend is None:
             raise ValueError(
@@ -52,7 +64,6 @@ class ActionBackendRegistry:
                 binary_name=binary,
                 args=list(args),
                 label=spec.label or action_name.upper(),
-                color=spec.color,
             )
         return actions
 

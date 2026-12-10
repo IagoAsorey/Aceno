@@ -7,19 +7,19 @@ from types import MappingProxyType
 from typing import Callable, Mapping, Optional, Sequence
 
 from src.config.schema import BindingRule, GestureConfig
+from src.config.writer import normalize_fingers
 from src.core.types import AXIS_GESTURES
 from src.gestures.base import BaseGesture
 from src.gestures.pinch import (
     PinchGesture,
+    PinchMotionArbiter,
     PinchSwipeGesture,
     PinchWheelGesture,
 )
 from src.gestures.pose import (
     PoseGesture,
     PoseSwipeGesture,
-    PoseWheelGesture,
 )
-from src.gestures.poses import normalize_fingers
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,7 +79,7 @@ class GestureRegistry:
         factory: GestureFactory,
     ) -> None:
         """Registers a gesture recognizer specification and its emitted event names."""
-        norm_default = normalize_fingers(list(default_fingers)) if default_fingers else ()
+        norm_default = normalize_fingers(default_fingers) if default_fingers else ()
         spec = GestureSpec(
             key=key,
             event_names=tuple(event_names),
@@ -136,21 +136,8 @@ class GestureRegistry:
                 fingers=fingers,
                 distance_threshold=cfg.pinch_distance_threshold,
                 cooldown_sec=cfg.pinch_cooldown_sec,
-            ),
-        )
-        self.register(
-            key="pose_wheel",
-            event_names=("pose_wheel_right", "pose_wheel_left"),
-            default_fingers=("index",),
-            factory=lambda fingers, cfg, opts: PoseWheelGesture(
-                fingers=fingers,
-                angle_threshold=(
-                    opts.threshold if opts.threshold is not None else cfg.wheel_angle_threshold
-                ),
-                cooldown_sec=cfg.action_cooldown_sec,
-                pinch_exclusion_threshold=cfg.pinch_distance_threshold,
-                grace_frames=cfg.dropout_grace_frames,
-                target_hand=opts.target_hand,
+                max_move_distance=min(0.03, cfg.swipe_step_threshold * 0.85),
+                max_rotation_rad=min(0.22, cfg.wheel_angle_threshold * 0.8),
             ),
         )
         self.register(
@@ -223,7 +210,50 @@ class GestureRegistry:
                     seen.add(entry)
                     required.append(entry)
 
-        return [
+        recognizers = [
             self._specs[spec_key].factory(fingers, cfg, opts)
             for spec_key, fingers, opts in required
         ]
+        _attach_pinch_motion_arbiters(recognizers)
+        return recognizers
+
+
+def _attach_pinch_motion_arbiters(recognizers: list[BaseGesture]) -> None:
+    """Pairs coexisting PinchWheelGesture and PinchSwipeGesture recognizers sharing fingers on a hand."""
+    wheels_by_fingers: dict[tuple[str, ...], list[PinchWheelGesture]] = {}
+    swipes_by_fingers: dict[tuple[str, ...], list[PinchSwipeGesture]] = {}
+
+    for rec in recognizers:
+        if isinstance(rec, PinchWheelGesture):
+            wheels_by_fingers.setdefault(rec.fingers, []).append(rec)
+        elif isinstance(rec, PinchSwipeGesture):
+            swipes_by_fingers.setdefault(rec.fingers, []).append(rec)
+
+    for fingers, wheels in wheels_by_fingers.items():
+        swipes = swipes_by_fingers.get(fingers)
+        if not swipes:
+            continue
+
+        enabled_hands = frozenset(
+            hand
+            for hand in ("Right", "Left")
+            if any(w.target_hand in (None, hand) for w in wheels)
+            and any(s.target_hand in (None, hand) for s in swipes)
+        )
+        if not enabled_hands:
+            continue
+
+        wheel_entry = max(min(w.angle_threshold for w in wheels), 0.22)
+        swipe_ref = min(s.step_threshold for s in swipes)
+        axes = {s.axis for s in swipes}
+        swipe_axis = next(iter(axes)) if len(axes) == 1 else None
+        arbiter = PinchMotionArbiter(
+            wheel_entry_threshold=wheel_entry,
+            swipe_ref_threshold=swipe_ref,
+            swipe_axis=swipe_axis,
+            enabled_hands=enabled_hands,
+        )
+        for wheel in wheels:
+            wheel.set_arbiter(arbiter)
+        for swipe in swipes:
+            swipe.set_arbiter(arbiter)

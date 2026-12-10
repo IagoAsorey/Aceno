@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,7 +15,9 @@ from typing import Callable, Optional
 from urllib.parse import urlparse
 import webbrowser
 
+from src.config.defaults import ensure_config_file
 from src.config.loader import load_config
+from src.config.paths import get_web_static_dir
 from src.config.schema import DEFAULT_CONFIG_PATH, BindingRule
 from src.config.writer import save_bindings
 from src.ui.web.catalog import (
@@ -24,7 +27,7 @@ from src.ui.web.catalog import (
 )
 from src.ui.web.stream import VideoStreamHub
 
-STATIC_DIR = Path(__file__).resolve().parent / "static"
+STATIC_DIR = get_web_static_dir()
 
 _STATIC_ROUTES: dict[str, tuple[str, str]] = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -98,7 +101,16 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
             if errored:
                 return True
             if readable:
-                peek = sock.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT)
+                if hasattr(socket, "MSG_DONTWAIT"):
+                    peek = sock.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT)
+                else:
+                    # Windows lacks MSG_DONTWAIT; temporarily switch the socket non-blocking.
+                    prev_timeout = sock.gettimeout()
+                    sock.setblocking(False)
+                    try:
+                        peek = sock.recv(1, socket.MSG_PEEK)
+                    finally:
+                        sock.settimeout(prev_timeout)
                 return peek == b""
         except BlockingIOError:
             return False
@@ -113,7 +125,7 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
                 HTTPStatus.NOT_FOUND,
                 {
                     "ok": False,
-                    "error": "Camera preview is only available when running with --web-ui.",
+                    "error": "Camera preview is unavailable in --edit mode. Start Aceno with --ui (or no mode flags).",
                 },
             )
             return
@@ -238,13 +250,8 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
             return
 
         try:
-            save_lock = getattr(self.server, "save_lock", None)
-            if save_lock is not None:
-                with save_lock:
-                    save_bindings(parsed_bindings, self.config_path)
-                    if self.on_save is not None:
-                        self.on_save(parsed_bindings)
-            else:
+            lock_ctx = getattr(self.server, "save_lock", None) or nullcontext()
+            with lock_ctx:
                 save_bindings(parsed_bindings, self.config_path)
                 if self.on_save is not None:
                     self.on_save(parsed_bindings)
@@ -324,6 +331,8 @@ def run_config_ui(
     open_browser: bool = True,
 ) -> None:
     """Runs the standalone Web Config UI server until interrupted (Ctrl+C)."""
+    if config_path.resolve() == DEFAULT_CONFIG_PATH.resolve():
+        ensure_config_file(config_path)
     server = create_web_server(config_path=config_path, host=host, port=port)
     actual_port = server.server_address[1]
     url = f"http://{host}:{actual_port}"
@@ -335,5 +344,4 @@ def run_config_ui(
     except KeyboardInterrupt:
         print("\nAceno Web UI stopped.")
     finally:
-        server.shutdown()
         server.server_close()

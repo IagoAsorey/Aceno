@@ -3,21 +3,52 @@ venv/
 .venv/
 env/
 
-# Python byte-compiled / cache / build artifacts
+# Python byte-compiled & cache files
 __pycache__/
 *.py[cod]
 *$py.class
+
+# Packaging, build & multi-OS release artifacts
 build/
 dist/
 *.egg-info/
+.eggs/
+*.whl
+*.tar.gz
+*.AppImage
+*.exe
+*.spec
+!scripts/*.spec
+
+# Test, coverage & linter caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environment variables, logs & temporary/backup files
+.env
+.env.*
+*.log
+*.tmp
+*.swp
+*.swo
+*~
+
+# User runtime configuration (auto-generated from src/config/defaults.py)
+config/local.toml
 
 # IDEs and editors
 .vscode/
 .idea/
+.zed/
+*.code-workspace
 
 # OS-generated files
 .DS_Store
 Thumbs.db
+Desktop.ini
 
 # Downloaded MediaPipe model assets
 *.task

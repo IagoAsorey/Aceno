@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 import time
-from typing import Optional
+from typing import Callable, Optional
 
 
 @dataclass(slots=True)
@@ -14,7 +14,7 @@ class _HoldState:
 
     active_since: Optional[float] = None
     has_triggered: bool = False
-    last_trigger_ts: float = 0.0
+    last_trigger_ts: float = -math.inf
     inactive_frames: int = 0
 
 
@@ -27,11 +27,13 @@ class HoldTriggerTracker:
         hold_sec: float = 0.0,
         cooldown_sec: float = 0.5,
         grace_frames: int = 3,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.event_name = event_name
         self.hold_sec = hold_sec
         self.cooldown_sec = cooldown_sec
         self.grace_frames = max(0, grace_frames)
+        self._clock = clock
         self._states: dict[str, _HoldState] = {
             "Right": _HoldState(),
             "Left": _HoldState(),
@@ -58,7 +60,7 @@ class HoldTriggerTracker:
             return None
 
         state.inactive_frames = 0
-        now = time.monotonic()
+        now = self._clock()
         if state.active_since is None:
             state.active_since = now
 
@@ -81,7 +83,7 @@ class _WheelState:
     """Per-hand state for rotary wheel tracking."""
 
     anchor_angle: Optional[float] = None
-    last_trigger_ts: float = 0.0
+    last_trigger_ts: float = -math.inf
     inactive_frames: int = 0
 
 
@@ -94,11 +96,13 @@ class WheelMovementTracker:
         angle_threshold: float = 0.26,
         cooldown_sec: float = 0.12,
         grace_frames: int = 3,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.prefix = prefix
         self.angle_threshold = angle_threshold
         self.cooldown_sec = cooldown_sec
         self.grace_frames = max(0, grace_frames)
+        self._clock = clock
         self._tracks: dict[str, _WheelState] = {
             "Right": _WheelState(),
             "Left": _WheelState(),
@@ -110,8 +114,23 @@ class WheelMovementTracker:
             track.anchor_angle = None
             track.inactive_frames = 0
 
+    def is_anchored(self, hand_label: str) -> bool:
+        """Returns True if an angular anchor is currently set for `hand_label`."""
+        track = self._tracks.get(hand_label)
+        return track is not None and track.anchor_angle is not None
+
+    def reanchor(self, hand_label: str, current_angle: float) -> None:
+        """Resets the angular anchor to `current_angle` without emitting an event."""
+        if track := self._tracks.get(hand_label):
+            track.anchor_angle = current_angle
+            track.inactive_frames = 0
+
     def evaluate(
-        self, hand_label: str, is_active: bool, current_angle: float
+        self,
+        hand_label: str,
+        is_active: bool,
+        current_angle: float,
+        threshold_override: Optional[float] = None,
     ) -> Optional[str]:
         """Evaluates angular displacement and returns '<prefix>_wheel_right', '<prefix>_wheel_left', or None."""
         track = self._tracks.get(hand_label)
@@ -129,14 +148,17 @@ class WheelMovementTracker:
             track.anchor_angle = current_angle
             return None
 
+        effective_threshold = (
+            threshold_override if threshold_override is not None else self.angle_threshold
+        )
         delta_angle = math.atan2(
             math.sin(current_angle - track.anchor_angle),
             math.cos(current_angle - track.anchor_angle),
         )
-        if abs(delta_angle) < self.angle_threshold:
+        if abs(delta_angle) < effective_threshold:
             return None
 
-        now = time.monotonic()
+        now = self._clock()
         if (now - track.last_trigger_ts) < self.cooldown_sec:
             return None
 
@@ -152,7 +174,7 @@ class _SwipeState:
 
     anchor_x: Optional[float] = None
     anchor_y: Optional[float] = None
-    last_trigger_ts: float = 0.0
+    last_trigger_ts: float = -math.inf
     inactive_frames: int = 0
 
 
@@ -166,12 +188,18 @@ class SwipeMovementTracker:
         cooldown_sec: float = 0.12,
         grace_frames: int = 3,
         axis: Optional[str] = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        if axis not in (None, "horizontal", "vertical"):
+            raise ValueError(
+                f"Swipe axis must be None, 'horizontal', or 'vertical', got {axis!r}"
+            )
         self.prefix = prefix
         self.step_threshold = step_threshold
         self.cooldown_sec = cooldown_sec
         self.grace_frames = max(0, grace_frames)
         self.axis = axis
+        self._clock = clock
         self._tracks: dict[str, _SwipeState] = {
             "Right": _SwipeState(),
             "Left": _SwipeState(),
@@ -182,6 +210,18 @@ class SwipeMovementTracker:
         if track := self._tracks.get(hand_label):
             track.anchor_x = None
             track.anchor_y = None
+            track.inactive_frames = 0
+
+    def is_anchored(self, hand_label: str) -> bool:
+        """Returns True if a 2D displacement anchor is currently set for `hand_label`."""
+        track = self._tracks.get(hand_label)
+        return track is not None and track.anchor_x is not None and track.anchor_y is not None
+
+    def reanchor(self, hand_label: str, current_x: float, current_y: float) -> None:
+        """Resets the 2D swipe anchor to `(current_x, current_y)` without emitting an event."""
+        if track := self._tracks.get(hand_label):
+            track.anchor_x = current_x
+            track.anchor_y = current_y
             track.inactive_frames = 0
 
     def evaluate(
@@ -233,7 +273,7 @@ class SwipeMovementTracker:
             else:
                 direction = "up" if delta_y > 0 else "down"
 
-        now = time.monotonic()
+        now = self._clock()
         if (now - track.last_trigger_ts) < self.cooldown_sec:
             return None
 

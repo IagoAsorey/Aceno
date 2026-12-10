@@ -8,7 +8,7 @@ import threading
 import time
 from typing import Callable, Optional, Sequence
 
-from src.actions.base import AxisAction, BaseAction, CallbackAction
+from src.actions.base import AxisAction, BaseAction
 from src.actions.registry import create_actions
 from src.camera.base import FrameSource
 from src.config.loader import load_config
@@ -93,27 +93,19 @@ class GestureEngine:
             }
         self.active_profile: str = "default"
 
-        self.actions.setdefault(
-            "toggle_pause",
-            CallbackAction(
-                self.toggle_pause,
-                label="PAUSED",
-                color=(0, 165, 255),
-            ),
-        )
-        self.actions.setdefault(
-            "next_profile",
-            CallbackAction(
-                self.switch_profile,
-                label="PROFILE",
-                color=(255, 255, 0),
-            ),
-        )
-
     def toggle_pause(self) -> str:
-        """Toggles paused state; while paused only 'toggle_pause' actions execute."""
-        self.paused = not self.paused
-        return "PAUSED" if self.paused else "RESUMED"
+        """Toggles paused state; while paused no gesture-routed actions execute."""
+        with self._state_lock:
+            self.paused = not self.paused
+            return "PAUSED" if self.paused else "RESUMED"
+
+    def _apply_active_bindings(self, bindings: dict[str, list[BindingRule]]) -> None:
+        """Replaces active router bindings, rebuilds gesture recognizers, and resets missing counts."""
+        self.router.set_bindings(bindings)
+        self.gestures = self._gesture_registry.build_for_bindings(
+            self.router.bindings, self._gesture_cfg
+        )
+        self._missing_frames = {"Right": 0, "Left": 0}
 
     def switch_profile(self, profile_name: Optional[str] = None) -> str:
         """Switches to the given profile name or cycles to the next configured profile."""
@@ -130,14 +122,7 @@ class GestureEngine:
                 target = names[(idx + 1) % len(names)]
 
             self.active_profile = target
-            new_bindings = self.profiles[target]
-            self.router.bindings = {
-                hand: list(rules) for hand, rules in new_bindings.items()
-            }
-            self.gestures = self._gesture_registry.build_for_bindings(
-                self.router.bindings, self._gesture_cfg
-            )
-            self._missing_frames = {"Right": 0, "Left": 0}
+            self._apply_active_bindings(self.profiles[target])
             return f"PROFILE: {self.active_profile.upper()}"
 
     def _read_config_mtime_ns(self) -> Optional[int]:
@@ -155,15 +140,11 @@ class GestureEngine:
             copied = {hand: list(rules) for hand, rules in new_bindings.items()}
             self.profiles["default"] = copied
             self._step_action_cache.clear()
-            # Refresh mtime snapshot so direct callbacks (e.g. --web-ui) do not trigger a redundant disk reload.
+            # Refresh mtime snapshot so direct callbacks (e.g. --ui) do not trigger a redundant disk reload.
             self._config_mtime_ns = self._read_config_mtime_ns()
             if self.active_profile != "default":
                 return
-            self.router.bindings = {hand: list(rules) for hand, rules in copied.items()}
-            self.gestures = self._gesture_registry.build_for_bindings(
-                self.router.bindings, self._gesture_cfg
-            )
-            self._missing_frames = {"Right": 0, "Left": 0}
+            self._apply_active_bindings(copied)
 
     def _maybe_reload_config(self, now: float) -> None:
         """Reloads bindings from disk if the config file modification timestamp changed."""
@@ -188,6 +169,27 @@ class GestureEngine:
         finally:
             self._config_mtime_ns = current_mtime_ns
 
+    def _resolve_target_action(
+        self,
+        action_name: str,
+        direction: Optional[bool],
+        step: Optional[int],
+    ) -> Optional[BaseAction]:
+        """Resolves a concrete executable BaseAction, applying cached axis step overrides."""
+        action = self.actions.get(action_name)
+        if action is None:
+            return None
+        if isinstance(action, AxisAction):
+            if step is not None and action.step_spec is not None:
+                cache_key = (action_name, step)
+                step_action = self._step_action_cache.get(cache_key)
+                if step_action is None:
+                    step_action = action.with_step(step)
+                    self._step_action_cache[cache_key] = step_action
+                action = step_action
+            return action.for_direction(True if direction is None else direction)
+        return action
+
     def process_hands(self, hands: list[HandData]) -> tuple[set[str], list[str]]:
         """Runs landmark post-processing, evaluates gestures, and dispatches routed actions."""
         with self._state_lock:
@@ -210,39 +212,25 @@ class GestureEngine:
                         continue
 
                     rule, direction = resolved
-                    action_name = rule.action
-                    if self.paused and action_name != "toggle_pause":
+                    if self.paused:
                         continue
 
-                    action = self.actions.get(action_name)
-                    if action is None:
+                    target_action = self._resolve_target_action(
+                        rule.action, direction, rule.step
+                    )
+                    if target_action is None:
                         continue
-
-                    if isinstance(action, AxisAction):
-                        if rule.step is not None and action.step_spec is not None:
-                            cache_key = (action_name, rule.step)
-                            step_action = self._step_action_cache.get(cache_key)
-                            if step_action is None:
-                                step_action = action.with_step(rule.step)
-                                self._step_action_cache[cache_key] = step_action
-                            action = step_action
-                        target_action = action.for_direction(
-                            True if direction is None else direction
-                        )
-                    else:
-                        target_action = action
 
                     action_text = target_action.execute()
                     triggered_labels.append(action_text)
                     if fb := self.feedback.get(hand.label):
                         fb.text = action_text
-                        fb.color = target_action.color
                         fb.timestamp = self._clock()
 
             for label in ("Right", "Left"):
                 if label in present_labels:
                     self._missing_frames[label] = 0
-                else:
+                elif self._missing_frames[label] <= self.hand_missing_grace_frames:
                     self._missing_frames[label] += 1
                     if self._missing_frames[label] > self.hand_missing_grace_frames:
                         for gesture in self.gestures:
@@ -284,7 +272,6 @@ class GestureEngine:
                 feedback={
                     hand_label: ActionFeedback(
                         text=fb.text,
-                        color=fb.color,
                         timestamp=fb.timestamp,
                     )
                     for hand_label, fb in self.feedback.items()
@@ -315,18 +302,16 @@ class GestureEngine:
                 self.visualizer.close()
 
 
-_UNSET = object()
-
-
 def build_engine(
     app_config: AppConfig,
     config_path: Optional[Path] = None,
-    visualizer: Optional[BaseVisualizer] | object = _UNSET,
+    visualizer: Optional[BaseVisualizer] = None,
 ) -> GestureEngine:
     """Wires all default module implementations from an AppConfig."""
     from src.camera.opencv import OpenCVCamera
 
-    if app_config.detector.backend != "mediapipe":
+    detector_backend = app_config.detector.backend.strip().lower()
+    if detector_backend != "mediapipe":
         raise ValueError(f"Unknown detector backend: '{app_config.detector.backend}'")
 
     from src.detection.mediapipe import MediaPipeHandDetector
@@ -349,18 +334,6 @@ def build_engine(
     router = GestureRouter(app_config.bindings)
     actions = create_actions(app_config.actions)
 
-    if visualizer is _UNSET:
-        if app_config.ui.show_preview:
-            from src.ui.opencv_hud import OpenCVVisualizer
-
-            resolved_visualizer: Optional[BaseVisualizer] = OpenCVVisualizer(
-                app_config.ui
-            )
-        else:
-            resolved_visualizer = None
-    else:
-        resolved_visualizer = visualizer  # type: ignore[assignment]
-
     return GestureEngine(
         camera=camera,
         detector=detector,
@@ -369,7 +342,7 @@ def build_engine(
         gestures=gestures,
         router=router,
         actions=actions,
-        visualizer=resolved_visualizer,
+        visualizer=visualizer,
         hud_feedback_duration_sec=app_config.ui.hud_feedback_duration_sec,
         hand_missing_grace_frames=app_config.gestures.dropout_grace_frames,
         idle_fps=app_config.camera.idle_fps,

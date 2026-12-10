@@ -3,65 +3,79 @@
 from __future__ import annotations
 
 import sys
-import time
-from typing import Optional
+from typing import Any, Optional
 
 import cv2
 
 from src.camera.base import FrameSource
-from src.core.types import FrameData
 from src.config.schema import CameraConfig
+from src.core.types import FrameData
+
+_BACKEND_ATTR_BY_NAME: dict[str, str] = {
+    "v4l2": "CAP_V4L2",
+    "dshow": "CAP_DSHOW",
+    "msmf": "CAP_MSMF",
+    "avfoundation": "CAP_AVFOUNDATION",
+}
+
+_AUTO_BACKEND_BY_PLATFORM: dict[str, str] = {
+    "linux": "v4l2",
+    "win32": "dshow",
+    "darwin": "avfoundation",
+}
+
+
+def resolve_capture_backend(
+    backend: str, platform: str, cv2_module: Any
+) -> Optional[int]:
+    """Resolves a configured camera backend name to an OpenCV CAP_* constant, if any."""
+    name = backend.strip().lower()
+    if name == "default":
+        return None
+    if name == "auto":
+        name = _AUTO_BACKEND_BY_PLATFORM.get(platform, "")
+
+    attr = _BACKEND_ATTR_BY_NAME.get(name)
+    return getattr(cv2_module, attr, None) if attr else None
 
 
 class OpenCVCamera(FrameSource):
     """Captures BGR video frames using OpenCV VideoCapture."""
 
-    def __init__(
-        self,
-        camera_cfg: Optional[CameraConfig] = None,
-        *,
-        index: Optional[int] = None,
-        width: Optional[int] = None,
-        height: Optional[int] = None,
-        fps: Optional[int] = None,
-        fourcc: Optional[str] = None,
-        buffer_size: Optional[int] = None,
-        use_v4l2: Optional[bool] = None,
-    ) -> None:
-        cfg = camera_cfg or CameraConfig()
-        self.index = cfg.index if index is None else index
-        self.width = cfg.width if width is None else width
-        self.height = cfg.height if height is None else height
-        self.fps = cfg.fps if fps is None else fps
-        self.fourcc = cfg.fourcc if fourcc is None else fourcc
-        self.buffer_size = cfg.buffer_size if buffer_size is None else buffer_size
-        self.use_v4l2 = cfg.use_v4l2 if use_v4l2 is None else use_v4l2
+    def __init__(self, camera_cfg: Optional[CameraConfig] = None) -> None:
+        self.config: CameraConfig = camera_cfg or CameraConfig()
         self._cap: Optional[cv2.VideoCapture] = None
 
     def open(self) -> None:
-        """Opens the configured OpenCV camera device with low-latency capture settings."""
+        """Opens the configured OpenCV camera device with cross-platform backend selection."""
+        if self._cap is not None:
+            self.close()
+
+        cfg = self.config
         cap: Optional[cv2.VideoCapture] = None
-        if self.use_v4l2 and sys.platform == "linux" and hasattr(cv2, "CAP_V4L2"):
-            cap = cv2.VideoCapture(self.index, cv2.CAP_V4L2)
+        preferred_api = resolve_capture_backend(cfg.backend, sys.platform, cv2)
+
+        if preferred_api is not None:
+            cap = cv2.VideoCapture(cfg.index, preferred_api)
             if not cap.isOpened():
                 cap.release()
                 cap = None
 
         if cap is None:
-            cap = cv2.VideoCapture(self.index)
+            cap = cv2.VideoCapture(cfg.index)
 
         if not cap.isOpened():
             cap.release()
-            raise RuntimeError(f"Could not open video camera (index {self.index}).")
+            raise RuntimeError(f"Could not open video camera (index {cfg.index}).")
 
-        if self.fourcc and len(self.fourcc) == 4:
-            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*self.fourcc))
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
-        if self.fps > 0:
-            cap.set(cv2.CAP_PROP_FPS, self.fps)
-        if self.buffer_size > 0:
-            cap.set(cv2.CAP_PROP_BUFFERSIZE, self.buffer_size)
+        if cfg.fourcc and len(cfg.fourcc) == 4:
+            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*cfg.fourcc))
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, cfg.width)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, cfg.height)
+        if cfg.fps > 0:
+            cap.set(cv2.CAP_PROP_FPS, cfg.fps)
+        if cfg.buffer_size > 0:
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, cfg.buffer_size)
 
         self._cap = cap
 
@@ -70,9 +84,9 @@ class OpenCVCamera(FrameSource):
         if self._cap is None:
             return None
         ret, frame = self._cap.read()
-        if not ret:
+        if not ret or frame is None:
             return None
-        return FrameData(bgr=frame, timestamp_ms=int(time.monotonic() * 1000))
+        return FrameData(bgr=frame)
 
     def close(self) -> None:
         """Releases the OpenCV VideoCapture resource."""

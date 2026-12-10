@@ -126,6 +126,9 @@
       const actionMeta = actionByName(rule.action);
       const gestureMeta = gestureByName(rule.gesture);
 
+      const actionLabel = actionMeta ? actionMeta.label : rule.action;
+      const gestureLabel = gestureMeta ? gestureMeta.label : rule.gesture;
+
       if (!actionMeta) {
         ruleErrs.push(`Unknown action: '${rule.action}'.`);
       }
@@ -133,7 +136,7 @@
         ruleErrs.push(`Unknown gesture: '${rule.gesture}'.`);
       }
       if (actionMeta && gestureMeta && actionMeta.kind !== gestureMeta.kind) {
-        ruleErrs.push(`'${rule.action}' requires a ${actionMeta.kind} gesture.`);
+        ruleErrs.push(`'${actionLabel}' requires a ${actionMeta.kind} gesture.`);
       }
 
       const activeFingers = countActiveFingers(rule.fingers);
@@ -149,7 +152,7 @@
       const key = `${rule.hand}|${rule.gesture}|${(rule.fingers || []).join(",")}`;
       if (seen.has(key)) {
         const firstIdx = seen.get(key);
-        const dupMsg = `Duplicate binding (${rule.hand}, ${rule.gesture}, [${rule.fingers.join(", ")}]).`;
+        const dupMsg = `Duplicate binding (${rule.hand}, ${gestureLabel}, [${rule.fingers.join(", ")}]).`;
         ruleErrs.push(dupMsg);
         const prevErrs = perRuleErrors.get(firstIdx) || [];
         if (!prevErrs.includes(dupMsg)) {
@@ -185,33 +188,36 @@
 
       if (ruleErrs.length > 0) {
         perRuleErrors.set(idx, ruleErrs);
-        globalErrors.push(`${rule.hand} · ${rule.action}: ${ruleErrs[0]}`);
+        globalErrors.push(`${rule.hand} · ${actionLabel}: ${ruleErrs[0]}`);
       }
     });
 
     return { perRuleErrors, globalErrors };
   }
 
-  function renderActionSelect(selectedAction) {
+  function renderGroupedSelect(items, { selectedValue, getGroupKey, getGroupTitle, fallbackText }) {
     const select = document.createElement("select");
-    const groups = [
-      { key: "axis", title: "Axis actions (bidirectional)" },
-      { key: "single", title: "Single actions" },
-      { key: "axis_alias", title: "Axis individual aliases" },
-      { key: "engine", title: "Engine" },
-    ];
+    const groups = new Map();
 
-    for (const grp of groups) {
-      const items = state.catalog.actions.filter((a) => a.group === grp.key);
-      if (items.length === 0) continue;
+    for (const item of items) {
+      const key = getGroupKey(item);
+      if (!groups.has(key)) {
+        groups.set(key, {
+          title: getGroupTitle(item, key),
+          entries: [],
+        });
+      }
+      groups.get(key).entries.push(item);
+    }
+
+    for (const bucket of groups.values()) {
       const optgroup = document.createElement("optgroup");
-      optgroup.label = grp.title;
-      for (const act of items) {
+      optgroup.label = bucket.title;
+      for (const item of bucket.entries) {
         const opt = document.createElement("option");
-        opt.value = act.name;
-        const suffix = act.parent_axis ? ` [axis: ${act.parent_axis}]` : "";
-        opt.textContent = `${act.name} — ${act.label}${suffix}`;
-        if (act.name === selectedAction) {
+        opt.value = item.name;
+        opt.textContent = item.label;
+        if (item.name === selectedValue) {
           opt.selected = true;
         }
         optgroup.appendChild(opt);
@@ -219,38 +225,32 @@
       select.appendChild(optgroup);
     }
 
-    if (!actionByName(selectedAction)) {
+    if (!items.some((item) => item.name === selectedValue)) {
       const opt = document.createElement("option");
-      opt.value = selectedAction;
-      opt.textContent = `${selectedAction} (unknown)`;
+      opt.value = selectedValue;
+      opt.textContent = fallbackText;
       opt.selected = true;
       select.prepend(opt);
     }
     return select;
   }
 
+  function renderActionSelect(selectedAction) {
+    return renderGroupedSelect(state.catalog.actions, {
+      selectedValue: selectedAction,
+      getGroupKey: (act) => act.category || "other",
+      getGroupTitle: (act, key) => act.category_label || key,
+      fallbackText: `${selectedAction} (unknown)`,
+    });
+  }
+
   function renderGestureSelect(selectedGesture, kind) {
-    const select = document.createElement("select");
-    const compatible = gesturesForKind(kind);
-
-    for (const gesture of compatible) {
-      const opt = document.createElement("option");
-      opt.value = gesture.name;
-      opt.textContent = `${gesture.label} (${gesture.name})`;
-      if (gesture.name === selectedGesture) {
-        opt.selected = true;
-      }
-      select.appendChild(opt);
-    }
-
-    if (!compatible.some((g) => g.name === selectedGesture)) {
-      const opt = document.createElement("option");
-      opt.value = selectedGesture;
-      opt.textContent = `${selectedGesture} (incompatible)`;
-      opt.selected = true;
-      select.prepend(opt);
-    }
-    return select;
+    return renderGroupedSelect(gesturesForKind(kind), {
+      selectedValue: selectedGesture,
+      getGroupKey: (gesture) => gesture.family || "other",
+      getGroupTitle: (gesture, key) => gesture.family_label || key,
+      fallbackText: `${selectedGesture} (incompatible)`,
+    });
   }
 
   function updateHandCounts() {
@@ -1135,7 +1135,7 @@
 
       if (!state.previewAvailable) {
         els.previewToggleBtn.disabled = true;
-        els.previewToggleBtn.title = "Start with --web-ui to enable live camera preview";
+        els.previewToggleBtn.title = "Camera preview is unavailable in --edit mode (start Aceno with --ui)";
         els.previewToggleState.textContent = "Unavailable";
         setPreviewOpen(false, { persist: false, immediate: true });
       } else {

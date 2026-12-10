@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import shutil
 import subprocess
 import sys
-from typing import TYPE_CHECKING, Callable, Optional
+from typing import TYPE_CHECKING, Callable, Optional, Sequence
 
 if TYPE_CHECKING:
     from src.config.schema import ActionConfig
@@ -28,7 +28,6 @@ class BaseAction(ABC):
     """Base interface for all executable system actions."""
 
     label: str
-    color: tuple[int, int, int] = (0, 255, 0)
 
     @abstractmethod
     def execute(self) -> str:
@@ -41,25 +40,25 @@ class CommandAction(BaseAction):
     def __init__(
         self,
         binary_name: str,
-        args: list[str],
+        args: Sequence[str],
         label: str,
-        color: tuple[int, int, int] = (0, 255, 0),
     ) -> None:
         self.binary_name = binary_name
         self.binary_path = _resolve_binary(binary_name)
-        self.args = args
+        self.args: tuple[str, ...] = tuple(args)
         self.label = label
-        self.color = color
 
     def execute(self) -> str:
         """Spawns the configured CLI command without blocking the main loop."""
         if self.binary_path:
+            popen_kwargs: dict[str, object] = {
+                "stdout": subprocess.DEVNULL,
+                "stderr": subprocess.DEVNULL,
+            }
+            if sys.platform == "win32":
+                popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             try:
-                subprocess.Popen(
-                    [self.binary_path, *self.args],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
+                subprocess.Popen([self.binary_path, *self.args], **popen_kwargs)
             except OSError:
                 pass
         return self.label
@@ -72,11 +71,9 @@ class CallbackAction(BaseAction):
         self,
         callback: Callable[[], Optional[str]],
         label: str,
-        color: tuple[int, int, int] = (255, 255, 0),
     ) -> None:
         self.callback = callback
         self.label = label
-        self.color = color
 
     def execute(self) -> str:
         """Runs the callback and returns its label or fallback self.label."""
@@ -109,10 +106,6 @@ class AxisAction(ABC):
         """Returns the BaseAction corresponding to the requested direction."""
         return self.positive if positive else self.negative
 
-    def execute_direction(self, positive: bool) -> str:
-        """Executes the positive or negative action and returns its HUD display label."""
-        return self.for_direction(positive).execute()
-
 
 class AxisCommandAction(AxisAction):
     """Bidirectional CommandAction executing positive or negative CLI arguments."""
@@ -120,29 +113,25 @@ class AxisCommandAction(AxisAction):
     def __init__(
         self,
         binary_name: str,
-        positive_args: list[str],
-        negative_args: list[str],
+        positive_args: Sequence[str],
+        negative_args: Sequence[str],
         positive_label: str,
         negative_label: str,
-        positive_color: tuple[int, int, int] = (0, 255, 0),
-        negative_color: tuple[int, int, int] = (0, 0, 255),
     ) -> None:
         self.positive = CommandAction(
             binary_name=binary_name,
             args=positive_args,
             label=positive_label,
-            color=positive_color,
         )
         self.negative = CommandAction(
             binary_name=binary_name,
             args=negative_args,
             label=negative_label,
-            color=negative_color,
         )
 
 
 class ActionBackend(ABC):
-    """Interface for OS-specific action backends (e.g. omarchy, linux, windows)."""
+    """Interface for OS-specific action backends (e.g. linux, windows)."""
 
     name: str
 

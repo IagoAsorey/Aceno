@@ -1,4 +1,4 @@
-"""Typed configuration schema for Gesture System Control."""
+"""Typed configuration schema for Aceno."""
 
 from __future__ import annotations
 
@@ -6,11 +6,28 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-BASE_DIR = Path(__file__).resolve().parent.parent.parent
-DEFAULT_CONFIG_PATH = BASE_DIR / "config" / "default.toml"
+from src.config.paths import (
+    PROJECT_ROOT,
+    get_default_config_path,
+    get_default_model_path,
+)
+
+BASE_DIR = PROJECT_ROOT
+DEFAULT_CONFIG_PATH = get_default_config_path()
+VALID_CAMERA_BACKENDS: tuple[str, ...] = (
+    "auto",
+    "default",
+    "v4l2",
+    "dshow",
+    "msmf",
+    "avfoundation",
+)
 DEFAULT_MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/"
     "hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task"
+)
+DEFAULT_MODEL_SHA256 = (
+    "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"
 )
 
 
@@ -24,17 +41,16 @@ class CameraConfig:
     fps: int = 30
     fourcc: str = "MJPG"
     buffer_size: int = 1
-    use_v4l2: bool = True
+    backend: str = "auto"
     idle_fps: float = 5.0
     idle_timeout_sec: float = 10.0
 
 
 @dataclass(slots=True)
 class UIConfig:
-    """Preview window and HUD feedback settings."""
+    """Preview and HUD feedback settings."""
 
     show_preview: bool = True
-    window_name: str = "Gesture System Control"
     hud_feedback_duration_sec: float = 0.4
 
 
@@ -43,7 +59,7 @@ class DetectorConfig:
     """Hand landmark detector backend configuration."""
 
     backend: str = "mediapipe"
-    model_path: Path = field(default_factory=lambda: BASE_DIR / "models" / "hand_landmarker.task")
+    model_path: Path = field(default_factory=get_default_model_path)
     model_url: str = DEFAULT_MODEL_URL
     max_num_hands: int = 2
     min_detection_confidence: float = 0.6
@@ -73,7 +89,6 @@ class ProcessingConfig:
     one_euro_min_cutoff: float = 2.0
     one_euro_beta: float = 20.0
     one_euro_d_cutoff: float = 1.0
-    ema_alpha: float = 0.45
     reference_palm_size: float = 0.18
     min_hand_scale: float = 0.4
     max_hand_scale: float = 2.5
@@ -100,16 +115,16 @@ class CustomActionSpec:
 
     command: tuple[str, ...]
     label: str = ""
-    color: tuple[int, int, int] = (200, 200, 255)
 
 
 @dataclass(slots=True)
 class ActionConfig:
     """System action backend and step size configuration."""
 
-    backend: str = "omarchy"
+    backend: str = "auto"
     volume_step: int = 10
     brightness_step: int = 10
+    providers: dict[str, str] = field(default_factory=dict)
     custom: dict[str, CustomActionSpec] = field(default_factory=dict)
 
 

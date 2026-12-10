@@ -1,4 +1,4 @@
-"""Omarchy Linux action backend with automatic module discovery."""
+"""Cross-distro Linux action backend with automatic module discovery."""
 
 from __future__ import annotations
 
@@ -12,22 +12,25 @@ if TYPE_CHECKING:
     from src.config.schema import ActionConfig
 
 
-class OmarchyActionBackend(ActionBackend):
-    """Action backend that auto-discovers Omarchy/Hyprland action modules."""
+class LinuxActionBackend(ActionBackend):
+    """Action backend that auto-discovers cross-distro Linux action modules."""
 
-    name = "omarchy"
+    name = "linux"
+    _BUILTIN_MODULES: tuple[str, ...] = ("audio", "brightness", "microphone", "windows")
 
     def build_actions(
         self, action_cfg: ActionConfig
     ) -> dict[str, BaseAction | AxisAction]:
-        """Discovers sibling modules exposing `build_actions(action_cfg)`."""
+        """Discovers sibling modules exposing `build_actions(action_cfg)` (source & frozen safe)."""
+        discovered = {
+            module_info.name
+            for module_info in pkgutil.iter_modules(__path__)
+            if not module_info.name.startswith("_")
+        }
+        module_names = sorted(discovered | set(self._BUILTIN_MODULES))
         actions: dict[str, BaseAction | AxisAction] = {}
-        for module_info in sorted(
-            pkgutil.iter_modules(__path__), key=lambda info: info.name
-        ):
-            if module_info.name.startswith("_"):
-                continue
-            module = importlib.import_module(f"{__name__}.{module_info.name}")
+        for module_name in module_names:
+            module = importlib.import_module(f"{__name__}.{module_name}")
             builder = getattr(module, "build_actions", None)
             if not callable(builder):
                 continue
