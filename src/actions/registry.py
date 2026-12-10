@@ -6,6 +6,7 @@ import sys
 from typing import Optional
 
 from src.actions.backends.linux import LinuxActionBackend
+from src.actions.backends.windows import WindowsActionBackend
 from src.actions.base import ActionBackend, AxisAction, BaseAction, CommandAction
 from src.config.schema import ActionConfig
 
@@ -17,6 +18,7 @@ class ActionBackendRegistry:
         self._backends: dict[str, ActionBackend] = {}
         if register_defaults:
             self.register(LinuxActionBackend())
+            self.register(WindowsActionBackend())
 
     def register(self, backend: ActionBackend) -> None:
         """Registers an ActionBackend instance by its `.name`."""

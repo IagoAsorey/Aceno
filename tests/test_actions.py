@@ -1,4 +1,4 @@
-"""Tests for src.actions (registry auto-detection, base contracts, and Linux backend)."""
+"""Tests for src.actions (registry auto-detection, base contracts, Linux & Windows backends)."""
 
 from __future__ import annotations
 
@@ -25,6 +25,12 @@ from src.actions.backends.linux.windows import (
     detect_hyprland_dialect,
     resolve_desktop_provider,
 )
+from src.actions.backends.windows import WindowsActionBackend
+from src.actions.backends.windows import audio as win_audio
+from src.actions.backends.windows import brightness as win_brightness
+from src.actions.backends.windows import microphone as win_mic
+from src.actions.backends.windows import win32_input
+from src.actions.backends.windows import windows as win_windows
 from src.actions.base import AxisAction, BaseAction, CallbackAction, CommandAction
 from src.actions.registry import ActionBackendRegistry, create_actions
 from src.config.schema import ActionConfig, CustomActionSpec
@@ -374,3 +380,144 @@ def test_linux_desktop_provider_hyprland_dialects_and_unsupported_fallback(
 
     with pytest.raises(ValueError, match="Unknown Linux desktop provider"):
         resolve_desktop_provider("unknown_wm")
+
+
+def test_windows_backend_parity_and_actions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cfg = ActionConfig(backend="auto", volume_step=12, brightness_step=15)
+    reg = ActionBackendRegistry()
+    win_backend = reg.get("auto", platform="win32")
+    assert isinstance(win_backend, WindowsActionBackend)
+
+    built = win_backend.build_actions(cfg)
+    expected_actions = {
+        "volume",
+        "volume_up",
+        "volume_down",
+        "volume_mute",
+        "play_pause",
+        "media_track",
+        "next_track",
+        "previous_track",
+        "brightness",
+        "brightness_up",
+        "brightness_down",
+        "mic_mute",
+        "workspace",
+        "workspace_next",
+        "workspace_prev",
+        "window_switch",
+        "window_next",
+        "window_prev",
+        "browser_tab",
+        "tab_next",
+        "tab_prev",
+    }
+    assert set(built.keys()) == expected_actions
+
+    # Verify Win32 SendInput combos for media, workspaces, windows, and tabs
+    sent_combos: list[tuple[int, ...]] = []
+    fake_sender = lambda codes: (sent_combos.append(tuple(codes)) or True)
+    monkeypatch.setattr(win_audio, "send_key_combo", fake_sender)
+    monkeypatch.setattr(win_windows, "send_key_combo", fake_sender)
+
+    assert built["play_pause"].execute() == "PLAY / PAUSE"
+    assert built["next_track"].execute() == "NEXT TRACK"
+    assert built["previous_track"].execute() == "PREV TRACK"
+    assert built["workspace_next"].execute() == "WORKSPACE +"
+    assert built["workspace_prev"].execute() == "WORKSPACE -"
+    assert built["window_next"].execute() == "NEXT WINDOW"
+    assert built["window_prev"].execute() == "PREV WINDOW"
+    assert built["tab_next"].execute() == "NEXT TAB"
+    assert built["tab_prev"].execute() == "PREV TAB"
+
+    assert sent_combos == [
+        (win32_input.VK_MEDIA_PLAY_PAUSE,),
+        (win32_input.VK_MEDIA_NEXT_TRACK,),
+        (win32_input.VK_MEDIA_PREV_TRACK,),
+        (win32_input.VK_LWIN, win32_input.VK_CONTROL, win32_input.VK_RIGHT),
+        (win32_input.VK_LWIN, win32_input.VK_CONTROL, win32_input.VK_LEFT),
+        (win32_input.VK_MENU, win32_input.VK_ESCAPE),
+        (win32_input.VK_MENU, win32_input.VK_SHIFT, win32_input.VK_ESCAPE),
+        (win32_input.VK_CONTROL, win32_input.VK_TAB),
+        (win32_input.VK_CONTROL, win32_input.VK_SHIFT, win32_input.VK_TAB),
+    ]
+
+    # Volume fallback to VK_VOLUME_UP/DOWN when Core Audio is unavailable
+    sent_combos.clear()
+    monkeypatch.setattr(win_audio, "_with_core_audio_endpoint", lambda _fn, capture=False: False)
+    assert built["volume_up"].execute() == "VOLUME +"
+    assert sent_combos == [(win32_input.VK_VOLUME_UP,)] * 6  # 12% / 2%
+    sent_combos.clear()
+    assert built["volume_mute"].execute() == "VOLUME MUTE"
+    assert sent_combos == [(win32_input.VK_VOLUME_MUTE,)]
+
+    # Volume & Mic mute with mocked Core Audio endpoint
+    class _FakeEndpoint:
+        def __init__(self) -> None:
+            self.level = 0.5
+            self.muted = 0
+
+        def GetMasterVolumeLevelScalar(self) -> float:
+            return self.level
+
+        def SetMasterVolumeLevelScalar(self, val: float, _ctx: object) -> None:
+            self.level = val
+
+        def GetMute(self) -> int:
+            return self.muted
+
+        def SetMute(self, val: int, _ctx: object) -> None:
+            self.muted = val
+
+    out_ep = _FakeEndpoint()
+    mic_ep = _FakeEndpoint()
+
+    def fake_core_audio(fn: object, *, capture: bool = False) -> bool:
+        fn(mic_ep if capture else out_ep)  # type: ignore[operator]
+        return True
+
+    monkeypatch.setattr(win_audio, "_with_core_audio_endpoint", fake_core_audio)
+    monkeypatch.setattr(win_mic, "_with_core_audio_endpoint", fake_core_audio)
+
+    assert built["volume_up"].execute() == "VOLUME +"
+    assert out_ep.level == pytest.approx(0.62)
+    assert built["volume"].with_step(50).positive.execute() == "VOLUME +"
+    assert out_ep.level == pytest.approx(1.0)
+    assert built["volume_mute"].execute() == "VOLUME MUTE"
+    assert out_ep.muted == 1
+    assert built["mic_mute"].execute() == "MIC MUTE"
+    assert mic_ep.muted == 1
+
+    # Brightness action step & validation
+    deltas: list[int] = []
+    bright = win_brightness.BrightnessAction(
+        step=15,
+        adjuster=deltas.append,
+        run_async=False,
+    )
+    assert bright.positive.execute() == "BRIGHTNESS +"
+    assert bright.negative.execute() == "BRIGHTNESS -"
+    assert bright.with_step(7).positive.execute() == "BRIGHTNESS +"
+    assert deltas == [15, -15, 7]
+
+    for bad_step in (0, -5):
+        with pytest.raises(ValueError):
+            win_audio.VolumeAction(step=bad_step)
+        with pytest.raises(ValueError):
+            win_brightness.BrightnessAction(step=bad_step)
+
+    # send_key_combo safely returns False on non-win32 platforms
+    monkeypatch.setattr(win32_input.sys, "platform", "linux")
+    assert win32_input.send_key_combo((win32_input.VK_TAB,)) is False
+
+    # Verify Web UI catalog categorizes Windows actions cleanly
+    from src.ui.web.catalog import _action_category
+
+    assert _action_category("volume", built["volume"], None, set()) == "audio"
+    assert _action_category("volume_up", built["volume_up"], built["volume"], set()) == "audio"
+    assert _action_category("brightness", built["brightness"], None, set()) == "brightness"
+    assert _action_category("mic_mute", built["mic_mute"], None, set()) == "microphone"
+    assert _action_category("workspace", built["workspace"], None, set()) == "windows"
+    assert _action_category("workspace_next", built["workspace_next"], built["workspace"], set()) == "windows"

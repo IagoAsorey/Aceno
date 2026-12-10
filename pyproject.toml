@@ -11,6 +11,9 @@ requires-python = ">=3.11"
 dependencies = [
     "opencv-python>=4.10.0",
     "mediapipe>=0.10.35,<1.0.0",
+    "pycaw>=20240210; sys_platform == 'win32'",
+    "comtypes>=1.4.0; sys_platform == 'win32'",
+    "screen-brightness-control>=0.23.0; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
