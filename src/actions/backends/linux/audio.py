@@ -34,6 +34,8 @@ MEDIA_PROVIDER_ALIASES: dict[str, tuple[str, ...]] = {
 _MPRIS_NAME_RE = re.compile(r"org\.mpris\.MediaPlayer2\.[A-Za-z0-9_.-]+")
 _MPRIS_OBJECT_PATH = "/org/mpris/MediaPlayer2"
 _MPRIS_PLAYER_IFACE = "org.mpris.MediaPlayer2.Player"
+_MPRIS_STATE_LOCK = threading.Lock()
+_LAST_MPRIS_PLAYER: Optional[str] = None
 
 
 def _volume_command_spec(provider: str, step: int) -> tuple[str, list[str], list[str]]:
@@ -141,61 +143,107 @@ def _list_mpris_players(binary_path: str, provider: str) -> list[str]:
     return list(dict.fromkeys(_MPRIS_NAME_RE.findall(completed.stdout)))
 
 
+def _query_mpris_property(
+    binary_path: str, provider: str, player: str, prop: str
+) -> str:
+    """Reads a single org.mpris.MediaPlayer2.Player D-Bus property as text."""
+    if provider == "gdbus":
+        cmd = [
+            binary_path,
+            "call",
+            "--session",
+            "--dest",
+            player,
+            "--object-path",
+            _MPRIS_OBJECT_PATH,
+            "--method",
+            "org.freedesktop.DBus.Properties.Get",
+            _MPRIS_PLAYER_IFACE,
+            prop,
+        ]
+    else:
+        cmd = [
+            binary_path,
+            "--session",
+            "--print-reply",
+            f"--dest={player}",
+            _MPRIS_OBJECT_PATH,
+            "org.freedesktop.DBus.Properties.Get",
+            f"string:{_MPRIS_PLAYER_IFACE}",
+            f"string:{prop}",
+        ]
+    try:
+        completed = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=1.0,
+            check=False,
+        )
+        return completed.stdout if completed.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _parse_playback_status(stdout: str) -> str:
+    """Extracts Playing / Paused / Stopped from gdbus or dbus-send output."""
+    if "Playing" in stdout:
+        return "Playing"
+    if "Paused" in stdout:
+        return "Paused"
+    if "Stopped" in stdout:
+        return "Stopped"
+    return ""
+
+
 def _select_mpris_player(binary_path: str, provider: str) -> Optional[str]:
-    """Selects the active playing MPRIS player, or the first available player."""
+    """Selects the best MPRIS player: Playing -> last Paused -> Paused -> last -> CanPlay -> first."""
     players = _list_mpris_players(binary_path, provider)
     if not players:
         return None
     if len(players) == 1:
         return players[0]
 
+    statuses: dict[str, str] = {}
     for player in players:
-        if provider == "gdbus":
-            cmd = [
-                binary_path,
-                "call",
-                "--session",
-                "--dest",
-                player,
-                "--object-path",
-                _MPRIS_OBJECT_PATH,
-                "--method",
-                "org.freedesktop.DBus.Properties.Get",
-                _MPRIS_PLAYER_IFACE,
-                "PlaybackStatus",
-            ]
-        else:
-            cmd = [
-                binary_path,
-                "--session",
-                "--print-reply",
-                f"--dest={player}",
-                _MPRIS_OBJECT_PATH,
-                "org.freedesktop.DBus.Properties.Get",
-                f"string:{_MPRIS_PLAYER_IFACE}",
-                "string:PlaybackStatus",
-            ]
-        try:
-            completed = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=1.0,
-                check=False,
-            )
-            if completed.returncode == 0 and "Playing" in completed.stdout:
-                return player
-        except (OSError, subprocess.SubprocessError):
-            continue
+        status = _parse_playback_status(
+            _query_mpris_property(binary_path, provider, player, "PlaybackStatus")
+        )
+        statuses[player] = status
+        if status == "Playing":
+            return player
+
+    with _MPRIS_STATE_LOCK:
+        last_player = _LAST_MPRIS_PLAYER
+
+    if last_player in players and statuses.get(last_player) == "Paused":
+        return last_player
+
+    for player in players:
+        if statuses.get(player) == "Paused":
+            return player
+
+    if last_player in players:
+        return last_player
+
+    for player in players:
+        can_play = _query_mpris_property(binary_path, provider, player, "CanPlay")
+        if "true" in can_play.lower():
+            return player
 
     return players[0]
 
 
 def _send_mpris_method(binary_path: str, provider: str, method: str) -> None:
     """Dispatches an MPRIS Player method (PlayPause/Next/Previous) via D-Bus."""
+    global _LAST_MPRIS_PLAYER
+
     player = _select_mpris_player(binary_path, provider)
     if not player:
         return
+
+    with _MPRIS_STATE_LOCK:
+        _LAST_MPRIS_PLAYER = player
 
     if provider == "gdbus":
         cmd = [

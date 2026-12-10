@@ -280,6 +280,10 @@ def test_linux_audio_mic_brightness_provider_fallbacks_and_overrides(
 def test_linux_media_dbus_mpris_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from src.actions.backends.linux import audio as linux_audio
+
+    monkeypatch.setattr(linux_audio, "_LAST_MPRIS_PLAYER", None)
+
     # No playerctl installed -> auto-selects gdbus MPRIS
     monkeypatch.setattr(
         shutil,
@@ -287,25 +291,36 @@ def test_linux_media_dbus_mpris_fallback(
         lambda name: "/usr/bin/gdbus" if name == "gdbus" else None,
     )
     run_calls: list[list[str]] = []
+    player_states = {
+        "org.mpris.MediaPlayer2.chromium.instance1": ("Stopped", False),
+        "org.mpris.MediaPlayer2.vlc": ("Paused", True),
+        "org.mpris.MediaPlayer2.spotify": ("Playing", True),
+    }
 
     def fake_run(cmd: list[str], **_kwargs: object) -> SimpleNamespace:
         run_calls.append(cmd)
         joined = " ".join(cmd)
         if "ListNames" in joined:
-            return SimpleNamespace(
-                returncode=0,
-                stdout="(['org.mpris.MediaPlayer2.vlc', 'org.mpris.MediaPlayer2.spotify'],)",
-            )
-        if "PlaybackStatus" in joined:
-            if "spotify" in joined:
-                return SimpleNamespace(returncode=0, stdout="(<'Playing'>,)")
-            return SimpleNamespace(returncode=0, stdout="(<'Paused'>,)")
+            names = ", ".join(f"'{name}'" for name in player_states)
+            return SimpleNamespace(returncode=0, stdout=f"([{names}],)")
+        for name, (status, can_play) in player_states.items():
+            if name in joined:
+                if "PlaybackStatus" in joined:
+                    return SimpleNamespace(returncode=0, stdout=f"(<'{status}'>,)")
+                if "CanPlay" in joined:
+                    val = "true" if can_play else "false"
+                    return SimpleNamespace(returncode=0, stdout=f"(<{val}>,)")
+                if "PlayPause" in joined:
+                    next_status = "Paused" if status == "Playing" else "Playing"
+                    player_states[name] = (next_status, can_play)
         return SimpleNamespace(returncode=0, stdout="()")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
 
     play_pause = MediaPlayPauseAction(run_async=False)
     assert play_pause.provider == "gdbus"
+
+    # 1st trigger: pauses Playing spotify (ignoring earlier Stopped chromium & Paused vlc)
     assert play_pause.execute() == "PLAY / PAUSE"
     assert run_calls[-1] == [
         "/usr/bin/gdbus",
@@ -318,6 +333,25 @@ def test_linux_media_dbus_mpris_fallback(
         "--method",
         "org.mpris.MediaPlayer2.Player.PlayPause",
     ]
+    assert player_states["org.mpris.MediaPlayer2.spotify"][0] == "Paused"
+
+    # 2nd trigger: remembers spotify and resumes it (instead of hitting chromium or vlc!)
+    assert play_pause.execute() == "PLAY / PAUSE"
+    assert run_calls[-1][4] == "org.mpris.MediaPlayer2.spotify"
+    assert player_states["org.mpris.MediaPlayer2.spotify"][0] == "Playing"
+
+    # Fresh start with no last player: prefers Paused player over Stopped player
+    monkeypatch.setattr(linux_audio, "_LAST_MPRIS_PLAYER", None)
+    player_states["org.mpris.MediaPlayer2.spotify"] = ("Paused", True)
+    player_states["org.mpris.MediaPlayer2.vlc"] = ("Stopped", False)
+    assert play_pause.execute() == "PLAY / PAUSE"
+    assert run_calls[-1][4] == "org.mpris.MediaPlayer2.spotify"
+
+    # All Stopped: prefers player with CanPlay=true over CanPlay=false
+    monkeypatch.setattr(linux_audio, "_LAST_MPRIS_PLAYER", None)
+    player_states["org.mpris.MediaPlayer2.spotify"] = ("Stopped", True)
+    assert play_pause.execute() == "PLAY / PAUSE"
+    assert run_calls[-1][4] == "org.mpris.MediaPlayer2.spotify"
 
     # Explicit dbus-send provider
     monkeypatch.setattr(
@@ -326,6 +360,7 @@ def test_linux_media_dbus_mpris_fallback(
         lambda name: "/usr/bin/dbus-send" if name == "dbus-send" else None,
     )
     run_calls.clear()
+    player_states["org.mpris.MediaPlayer2.spotify"] = ("Playing", True)
     media_axis = MediaNextPreviousAction(provider="dbus", run_async=False)
     assert media_axis.provider == "dbus-send"
     assert media_axis.positive.execute() == "NEXT TRACK"
