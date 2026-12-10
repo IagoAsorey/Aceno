@@ -9,6 +9,7 @@ import tomllib
 from typing import Any, Callable, Optional, TypeVar
 
 from src.config.defaults import ensure_config_file
+from src.config.paths import resolve_configured_model_path
 from src.config.schema import (
     BASE_DIR,
     DEFAULT_CONFIG_PATH,
@@ -29,9 +30,8 @@ _SectionT = TypeVar("_SectionT")
 
 
 def _resolve_model_path(raw_path: str | Path) -> Path:
-    """Resolves a relative model path against the project root directory."""
-    path = Path(raw_path)
-    return path if path.is_absolute() else BASE_DIR / path
+    """Resolves a relative model path across source checkouts and packaged builds."""
+    return resolve_configured_model_path(raw_path, project_root=BASE_DIR)
 
 
 def parse_bindings(raw_bindings: dict[str, Any]) -> dict[str, list[BindingRule]]:

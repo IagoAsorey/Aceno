@@ -6,8 +6,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-BASE_DIR = Path(__file__).resolve().parent.parent.parent
-DEFAULT_CONFIG_PATH = BASE_DIR / "config" / "local.toml"
+from src.config.paths import (
+    PROJECT_ROOT,
+    get_default_config_path,
+    get_default_model_path,
+)
+
+BASE_DIR = PROJECT_ROOT
+DEFAULT_CONFIG_PATH = get_default_config_path()
 VALID_CAMERA_BACKENDS: tuple[str, ...] = (
     "auto",
     "default",
@@ -19,6 +25,9 @@ VALID_CAMERA_BACKENDS: tuple[str, ...] = (
 DEFAULT_MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/"
     "hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task"
+)
+DEFAULT_MODEL_SHA256 = (
+    "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"
 )
 
 
@@ -50,7 +59,7 @@ class DetectorConfig:
     """Hand landmark detector backend configuration."""
 
     backend: str = "mediapipe"
-    model_path: Path = field(default_factory=lambda: BASE_DIR / "models" / "hand_landmarker.task")
+    model_path: Path = field(default_factory=get_default_model_path)
     model_url: str = DEFAULT_MODEL_URL
     max_num_hands: int = 2
     min_detection_confidence: float = 0.6

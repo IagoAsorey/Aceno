@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+import hashlib
 import shutil
 import time
 from typing import TYPE_CHECKING, Any, Callable, Optional
 import urllib.request
 
+from src.config.paths import get_user_cache_dir
 from src.config.schema import DetectorConfig
 from src.core.types import HandData, Landmark
 from src.detection.base import HandDetectorBackend
@@ -16,18 +18,26 @@ if TYPE_CHECKING:
     import numpy as np
 
 
-def ensure_model_file(
-    model_path: Path,
-    model_url: str,
-    timeout: float = 30.0,
-) -> Path:
-    """Downloads the MediaPipe model file atomically if missing or empty."""
-    if model_path.is_file() and model_path.stat().st_size > 0:
-        return model_path
+def compute_file_sha256(file_path: Path) -> str:
+    """Computes the lowercase hex SHA-256 digest of a file."""
+    digest = hashlib.sha256()
+    with file_path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
-    print(f"Downloading MediaPipe model to {model_path}...")
-    model_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = model_path.with_name(f"{model_path.name}.tmp")
+
+def _atomic_download(
+    target_path: Path,
+    model_url: str,
+    *,
+    timeout: float,
+    expected_sha256: Optional[str],
+) -> Path:
+    """Downloads `model_url` atomically into `target_path` with optional SHA-256 check."""
+    print(f"Downloading MediaPipe model to {target_path}...")
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = target_path.with_name(f"{target_path.name}.tmp")
     try:
         with urllib.request.urlopen(model_url, timeout=timeout) as response:
             with tmp_path.open("wb") as out_file:
@@ -36,12 +46,56 @@ def ensure_model_file(
         if not tmp_path.is_file() or tmp_path.stat().st_size == 0:
             raise RuntimeError(f"Downloaded MediaPipe model is empty: {model_url}")
 
-        tmp_path.replace(model_path)
+        if expected_sha256:
+            actual = compute_file_sha256(tmp_path)
+            if actual.lower() != expected_sha256.strip().lower():
+                raise RuntimeError(
+                    f"MediaPipe model SHA-256 mismatch: expected {expected_sha256}, got {actual}"
+                )
+
+        tmp_path.replace(target_path)
         print("Model downloaded successfully.")
     except Exception:
         tmp_path.unlink(missing_ok=True)
         raise
-    return model_path
+    return target_path
+
+
+def ensure_model_file(
+    model_path: Path,
+    model_url: str,
+    timeout: float = 30.0,
+    *,
+    expected_sha256: Optional[str] = None,
+    fallback_cache_path: Optional[Path] = None,
+) -> Path:
+    """Ensures the MediaPipe model exists locally, falling back to user cache if read-only."""
+    if model_path.is_file() and model_path.stat().st_size > 0:
+        return model_path
+
+    try:
+        return _atomic_download(
+            model_path,
+            model_url,
+            timeout=timeout,
+            expected_sha256=expected_sha256,
+        )
+    except PermissionError:
+        cache_target = (
+            fallback_cache_path
+            if fallback_cache_path is not None
+            else get_user_cache_dir() / "models" / model_path.name
+        )
+        if cache_target.resolve() == model_path.resolve():
+            raise
+        if cache_target.is_file() and cache_target.stat().st_size > 0:
+            return cache_target
+        return _atomic_download(
+            cache_target,
+            model_url,
+            timeout=timeout,
+            expected_sha256=expected_sha256,
+        )
 
 
 def _parse_hand_results(result: Any) -> list[HandData]:

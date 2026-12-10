@@ -69,6 +69,79 @@ def test_ensure_model_file_behaviors(
     assert not (tmp_path / "err.task.tmp").exists()
 
 
+def test_ensure_model_file_sha256_and_readonly_cache_fallback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import hashlib
+    from src.detection import mediapipe as mp_mod
+
+    payload = b"verified-hand-landmarker-bytes"
+    good_sha = hashlib.sha256(payload).hexdigest()
+
+    monkeypatch.setattr(
+        urllib.request, "urlopen", lambda _url, timeout=None: io.BytesIO(payload)
+    )
+
+    # Matching checksum succeeds
+    ok_target = tmp_path / "verified.task"
+    assert (
+        ensure_model_file(
+            ok_target,
+            "https://example.invalid/verified.task",
+            expected_sha256=good_sha,
+        )
+        == ok_target
+    )
+    assert mp_mod.compute_file_sha256(ok_target) == good_sha
+
+    # Mismatched checksum raises and cleans temp file
+    bad_target = tmp_path / "bad_sha.task"
+    with pytest.raises(RuntimeError, match="SHA-256 mismatch"):
+        ensure_model_file(
+            bad_target,
+            "https://example.invalid/bad.task",
+            expected_sha256="0" * 64,
+        )
+    assert not bad_target.exists()
+    assert not (tmp_path / "bad_sha.task.tmp").exists()
+
+    # Read-only primary target falls back cleanly to writable user cache
+    readonly_target = tmp_path / "readonly" / "hand_landmarker.task"
+    cache_target = tmp_path / "cache" / "models" / "hand_landmarker.task"
+    real_atomic = mp_mod._atomic_download
+
+    def fail_on_readonly(target: Path, *args: object, **kwargs: object) -> Path:
+        if target == readonly_target:
+            raise PermissionError("read-only filesystem")
+        return real_atomic(target, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(mp_mod, "_atomic_download", fail_on_readonly)
+
+    resolved = ensure_model_file(
+        readonly_target,
+        "https://example.invalid/hand.task",
+        fallback_cache_path=cache_target,
+    )
+    assert resolved == cache_target
+    assert cache_target.read_bytes() == payload
+
+    # Second call reuses user cache without hitting the network again
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("should not download")),
+    )
+    assert (
+        ensure_model_file(
+            readonly_target,
+            "https://example.invalid/hand.task",
+            fallback_cache_path=cache_target,
+        )
+        == cache_target
+    )
+
+
 def test_parse_hand_results_edge_cases() -> None:
     assert _parse_hand_results(None) == []
     assert _parse_hand_results(SimpleNamespace(hand_landmarks=[], handedness=[])) == []

@@ -17,6 +17,7 @@ import webbrowser
 
 from src.config.defaults import ensure_config_file
 from src.config.loader import load_config
+from src.config.paths import get_web_static_dir
 from src.config.schema import DEFAULT_CONFIG_PATH, BindingRule
 from src.config.writer import save_bindings
 from src.ui.web.catalog import (
@@ -26,7 +27,7 @@ from src.ui.web.catalog import (
 )
 from src.ui.web.stream import VideoStreamHub
 
-STATIC_DIR = Path(__file__).resolve().parent / "static"
+STATIC_DIR = get_web_static_dir()
 
 _STATIC_ROUTES: dict[str, tuple[str, str]] = {
     "/": ("index.html", "text/html; charset=utf-8"),

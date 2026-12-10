@@ -281,3 +281,114 @@ action = "mic_mute"
     empty_replaced = replace_bindings_section(saved_text, {})
     assert "[[bindings." not in empty_replaced
     assert "[profiles.work]" in empty_replaced
+
+
+def test_portable_paths_linux_windows_and_frozen_mode(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.config import paths
+
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+
+    # Linux & Windows standard user config/cache directories
+    assert (
+        paths.get_user_config_dir(platform="linux", env={}, home=fake_home)
+        == fake_home / ".config" / "aceno"
+    )
+    assert (
+        paths.get_user_config_dir(
+            platform="linux",
+            env={"XDG_CONFIG_HOME": str(tmp_path / "xdg_cfg")},
+            home=fake_home,
+        )
+        == tmp_path / "xdg_cfg" / "aceno"
+    )
+    assert (
+        paths.get_user_cache_dir(
+            platform="linux",
+            env={"XDG_CACHE_HOME": str(tmp_path / "xdg_cache")},
+            home=fake_home,
+        )
+        == tmp_path / "xdg_cache" / "aceno"
+    )
+    assert (
+        paths.get_user_config_dir(
+            platform="win32",
+            env={"APPDATA": str(tmp_path / "Roaming")},
+            home=fake_home,
+        )
+        == tmp_path / "Roaming" / "Aceno"
+    )
+    assert (
+        paths.get_user_cache_dir(
+            platform="win32",
+            env={"LOCALAPPDATA": str(tmp_path / "Local")},
+            home=fake_home,
+        )
+        == tmp_path / "Local" / "Aceno"
+    )
+
+    # Source checkout (not frozen): writable repo keeps local config & models dirs
+    repo_root = tmp_path / "repo"
+    repo_root.mkdir()
+    monkeypatch.setattr(paths.sys, "frozen", False, raising=False)
+    assert (
+        paths.get_default_config_path(
+            platform="linux", env={}, home=fake_home, project_root=repo_root
+        )
+        == repo_root / "config" / "local.toml"
+    )
+    assert (
+        paths.get_default_model_path(
+            platform="linux", env={}, home=fake_home, project_root=repo_root
+        )
+        == repo_root / "models" / "hand_landmarker.task"
+    )
+
+    # Frozen packaged build: config -> user config dir, bundled model & static assets -> _MEIPASS
+    bundle_dir = tmp_path / "bundle"
+    bundled_model = bundle_dir / "models" / "hand_landmarker.task"
+    bundled_model.parent.mkdir(parents=True)
+    bundled_model.write_bytes(b"bundled-task-bytes")
+    bundled_static = bundle_dir / "src" / "ui" / "web" / "static"
+    bundled_static.mkdir(parents=True)
+
+    monkeypatch.setattr(paths.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(paths.sys, "_MEIPASS", str(bundle_dir), raising=False)
+
+    assert (
+        paths.get_default_config_path(
+            platform="linux", env={}, home=fake_home, project_root=repo_root
+        )
+        == fake_home / ".config" / "aceno" / "local.toml"
+    )
+    assert (
+        paths.get_default_model_path(
+            platform="linux", env={}, home=fake_home, project_root=repo_root
+        )
+        == bundled_model
+    )
+    assert (
+        paths.resolve_configured_model_path(
+            "models/hand_landmarker.task",
+            platform="linux",
+            env={},
+            home=fake_home,
+            project_root=repo_root,
+        )
+        == bundled_model
+    )
+    explicit_abs = tmp_path / "custom.task"
+    assert paths.resolve_configured_model_path(explicit_abs) == explicit_abs
+    assert paths.get_web_static_dir(project_root=repo_root) == bundled_static
+
+    # Frozen build without bundled model falls back to user cache dir
+    bundled_model.unlink()
+    assert (
+        paths.get_default_model_path(
+            platform="linux", env={}, home=fake_home, project_root=repo_root
+        )
+        == fake_home / ".cache" / "aceno" / "models" / "hand_landmarker.task"
+    )
