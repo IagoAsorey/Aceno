@@ -236,6 +236,12 @@ def test_video_stream_hub_and_web_stream_visualizer(
 
     vis.render(snapshot)
     consumer.join(timeout=2.0)
+    assert hub.get_status() == ("active", "")
+
+    vis.set_camera_status("waiting", "Camera is busy")
+    assert hub.get_status() == ("waiting", "Camera is busy")
+    assert hub._latest_jpeg is None
+
     vis.close()
     assert received == [b"fake-jpeg-bytes"]
     assert len(fake_cv2_numpy.imencode_calls) == 1
@@ -325,6 +331,11 @@ def test_web_ui_http_endpoints_integration(
         with urllib.request.urlopen(f"{base_url}/styles.css") as resp:
             assert resp.status == 200 and "text/css" in resp.headers["Content-Type"]
 
+        for icon_route in ("/aceno-logo.png", "/favicon.png"):
+            with urllib.request.urlopen(f"{base_url}{icon_route}") as resp:
+                assert resp.status == 200 and "image/png" in resp.headers["Content-Type"]
+                assert resp.read().startswith(b"\x89PNG")
+
         with urllib.request.urlopen(f"{base_url}/app.js") as resp:
             assert resp.status == 200
             app_js_src = resp.read().decode("utf-8")
@@ -333,12 +344,17 @@ def test_web_ui_http_endpoints_integration(
             assert "${act.name} —" not in app_js_src
             assert "(${gesture.name})" not in app_js_src
 
-        # GET /api/state
+        # GET /api/state & GET /api/status
         with urllib.request.urlopen(f"{base_url}/api/state") as resp:
             state_payload = json.loads(resp.read().decode("utf-8"))
         assert state_payload["ok"] is True
         assert state_payload["preview_available"] is False
+        assert state_payload["camera_status"] == "unavailable"
         assert state_payload["bindings"]
+
+        with urllib.request.urlopen(f"{base_url}/api/status") as resp:
+            status_payload = json.loads(resp.read().decode("utf-8"))
+        assert status_payload == {"ok": True, "camera_status": "unavailable", "camera_message": ""}
 
         # GET /api/video without hub -> 404
         with pytest.raises(urllib.error.HTTPError) as exc_video:

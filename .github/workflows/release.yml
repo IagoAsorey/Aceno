@@ -153,5 +153,11 @@ jobs:
         with:
           tag_name: ${{ needs.validate.outputs.tag }}
           name: Aceno ${{ needs.validate.outputs.tag }}
+          body: |
+            Real-time webcam hand gesture control for desktop actions on **Windows** and **Linux**, with a zero-dependency local Web UI.
+
+            ### Download & Quick Start
+            - **Windows:** Download `Aceno-${{ needs.validate.outputs.tag }}-windows-x64.zip`, extract it, and run `aceno.exe` *(if SmartScreen prompts because the binary is unsigned, click **More info → Run anyway**)*.
+            - **Linux:** Download `Aceno-${{ needs.validate.outputs.tag }}-linux-x86_64.AppImage`, run `chmod +x Aceno-${{ needs.validate.outputs.tag }}-linux-x86_64.AppImage`, and launch it.
           generate_release_notes: true
           files: release-assets/*

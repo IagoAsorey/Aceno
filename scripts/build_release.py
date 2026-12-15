@@ -193,7 +193,7 @@ def prepare_linux_appdir(
     bundle_dir: Path,
     appdir: Path,
     *,
-    icon_path: Path = ROOT_DIR / "scripts" / "aceno.svg",
+    icon_path: Path = ROOT_DIR / "assets" / "aceno-logo.png",
 ) -> Path:
     """Assembles a valid Linux AppDir tree from a PyInstaller --onedir bundle."""
     if appdir.exists():
@@ -206,10 +206,12 @@ def prepare_linux_appdir(
     desktop_file.write_text(APPIMAGE_DESKTOP_ENTRY, encoding="utf-8")
 
     # Standard AppImage icon locations
-    shutil.copy2(icon_path, appdir / "aceno.svg")
-    icon_dir = appdir / "usr" / "share" / "icons" / "hicolor" / "scalable" / "apps"
+    icon_name = f"aceno{icon_path.suffix}"
+    size_dir = "scalable" if icon_path.suffix == ".svg" else "256x256"
+    shutil.copy2(icon_path, appdir / icon_name)
+    icon_dir = appdir / "usr" / "share" / "icons" / "hicolor" / size_dir / "apps"
     icon_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(icon_path, icon_dir / "aceno.svg")
+    shutil.copy2(icon_path, icon_dir / icon_name)
 
     apprun = appdir / "AppRun"
     apprun.write_text(APPIMAGE_APPRUN, encoding="utf-8")

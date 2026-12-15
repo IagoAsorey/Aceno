@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aceno"
-version = "1.0.0"
+version = "1.0.1"
 description = "Real-time webcam hand gesture control for desktop actions with a local Web UI."
 readme = "README.md"
 requires-python = ">=3.11"
