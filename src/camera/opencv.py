@@ -80,10 +80,13 @@ class OpenCVCamera(FrameSource):
         self._cap = cap
 
     def read(self) -> Optional[FrameData]:
-        """Reads the next BGR frame from the camera."""
-        if self._cap is None:
+        """Reads the next BGR frame from the camera, returning None on driver failure."""
+        if self._cap is None or not self._cap.isOpened():
             return None
-        ret, frame = self._cap.read()
+        try:
+            ret, frame = self._cap.read()
+        except Exception:
+            return None
         if not ret or frame is None:
             return None
         return FrameData(bgr=frame)

@@ -135,3 +135,47 @@ def test_open_cv_camera_double_open_and_unopenable_raises(
     monkeypatch.setattr(cv2, "VideoCapture", lambda *_a: FakeCapture(is_open=False))
     with pytest.raises(RuntimeError, match="Could not open video camera"):
         cam_mod.OpenCVCamera(CameraConfig(index=3, backend="default")).open()
+
+
+def test_open_cv_camera_read_returns_none_on_closed_or_driver_error(
+    fake_cv2_numpy: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cam_mod = _load_camera_module(monkeypatch)
+    cv2 = fake_cv2_numpy.cv2
+
+    class FlakyCapture:
+        def __init__(self) -> None:
+            self.opened = True
+            self.raise_on_read = False
+            self.released = False
+
+        def isOpened(self) -> bool:
+            return self.opened
+
+        def set(self, *_args: Any) -> None:
+            return None
+
+        def read(self) -> tuple[bool, Any]:
+            if self.raise_on_read:
+                raise RuntimeError("device removed")
+            return True, "frame-ok"
+
+        def release(self) -> None:
+            self.released = True
+            self.opened = False
+
+    cap = FlakyCapture()
+    monkeypatch.setattr(cv2, "VideoCapture", lambda *_a: cap)
+    cam = cam_mod.OpenCVCamera(CameraConfig(backend="default"))
+    cam.open()
+    assert cam.read() is not None
+
+    cap.raise_on_read = True
+    assert cam.read() is None
+
+    cap.raise_on_read = False
+    cap.opened = False
+    assert cam.read() is None
+
+    cam.close()
+    assert cap.released is True

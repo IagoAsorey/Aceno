@@ -164,6 +164,19 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
             self._serve_static(filename, content_type)
         elif route == "/api/video":
             self._serve_mjpeg_stream()
+        elif route == "/api/status":
+            if self.video_hub is None:
+                cam_status, cam_msg = "unavailable", ""
+            else:
+                cam_status, cam_msg = self.video_hub.get_status()
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "ok": True,
+                    "camera_status": cam_status,
+                    "camera_message": cam_msg,
+                },
+            )
         elif route == "/api/state":
             try:
                 app_config = load_config(self.config_path)
@@ -175,6 +188,10 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
                     {"ok": False, "errors": [str(exc)]},
                 )
                 return
+            if self.video_hub is None:
+                cam_status, cam_msg = "unavailable", ""
+            else:
+                cam_status, cam_msg = self.video_hub.get_status()
             self._send_json(
                 HTTPStatus.OK,
                 {
@@ -186,6 +203,8 @@ class _ConfigUIHandler(BaseHTTPRequestHandler):
                     "preview_default_on": bool(
                         self.video_hub is not None and self.preview_default_on
                     ),
+                    "camera_status": cam_status,
+                    "camera_message": cam_msg,
                 },
             )
         else:

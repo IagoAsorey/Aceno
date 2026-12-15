@@ -18,6 +18,10 @@ class BaseVisualizer(ABC):
             True if the user requested to exit, False otherwise.
         """
 
+    def set_camera_status(self, status: str, message: str = "") -> None:
+        """Receives camera availability updates (e.g. 'active', 'waiting', 'disabled')."""
+        return None
+
     @abstractmethod
     def close(self) -> None:
         """Releases any UI / window resources."""

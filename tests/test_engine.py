@@ -26,6 +26,9 @@ class _StubCamera:
         self.frames = list(frames)
         self.closed = False
 
+    def open(self) -> None:
+        return None
+
     def __enter__(self) -> _StubCamera:
         return self
 
@@ -83,8 +86,12 @@ class _RecordingLandmarkPipeline(LandmarkPipeline):
 class _StubVisualizer(BaseVisualizer):
     def __init__(self, exit_after: Optional[int] = None) -> None:
         self.snapshots: list[Any] = []
+        self.status_history: list[tuple[str, str]] = []
         self.closed = False
         self.exit_after = exit_after
+
+    def set_camera_status(self, status: str, message: str = "") -> None:
+        self.status_history.append((status, message))
 
     def render(self, snapshot: Any) -> bool:
         self.snapshots.append(snapshot)
@@ -264,6 +271,7 @@ def test_engine_run_idle_throttling_and_cleanup() -> None:
         idle_timeout_sec=1.0,
         clock=advancing_clock,
         sleep_fn=lambda sec: sleeps.append(sec),
+        reconnect_camera=False,
     )
     engine.run()
 
@@ -274,3 +282,105 @@ def test_engine_run_idle_throttling_and_cleanup() -> None:
     # Unknown detector backend fails cleanly in build_engine
     with pytest.raises(ValueError, match="Unknown detector backend"):
         engine_mod.build_engine(AppConfig(detector=DetectorConfig(backend="unknown")))
+
+
+def test_engine_camera_recovery_startup_and_mid_session_backoff(
+    fake_clock: FakeClock,
+) -> None:
+    class _FlakyCamera:
+        def __init__(self) -> None:
+            self.open_calls = 0
+            self.close_calls = 0
+            self.frames_remaining = 0
+
+        def __enter__(self) -> _FlakyCamera:
+            self.open()
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            self.close()
+
+        def open(self) -> None:
+            self.open_calls += 1
+            # Fail first 2 startup opens, then recover on 3rd; fail 4th after mid-session drop
+            if self.open_calls in (1, 2, 4):
+                raise RuntimeError("camera busy")
+            self.frames_remaining = 1 if self.open_calls == 3 else 2
+
+        def read(self) -> Optional[FrameData]:
+            if self.frames_remaining > 0:
+                self.frames_remaining -= 1
+                return FrameData(bgr=f"frame-{self.open_calls}-{self.frames_remaining}")
+            return None
+
+        def close(self) -> None:
+            self.close_calls += 1
+
+    cam = _FlakyCamera()
+    det = _StubDetector([[], [], []])
+    vis = _StubVisualizer(exit_after=3)
+    gesture = _StubGesture()
+    lm_pipe = _RecordingLandmarkPipeline()
+
+    def sleep_advance(sec: float) -> None:
+        fake_clock.advance(sec)
+
+    engine = engine_mod.GestureEngine(
+        camera=cam,
+        detector=det,
+        frame_pipeline=FramePipeline([]),
+        landmark_pipeline=lm_pipe,
+        gestures=[gesture],
+        router=GestureRouter({}),
+        actions={},
+        visualizer=vis,
+        idle_fps=0.0,
+        clock=fake_clock,
+        sleep_fn=sleep_advance,
+        reconnect_camera=True,
+        camera_retry_interval_sec=10.0,
+        max_camera_read_failures=3,
+    )
+    engine.run()
+
+    assert cam.open_calls == 5
+    assert cam.close_calls >= 4
+    assert det.closed and vis.closed
+    assert len(vis.snapshots) == 3
+    assert [s for s, _ in vis.status_history] == ["waiting", "active", "waiting", "active"]
+    assert gesture.resets == ["Right", "Left"]
+    assert lm_pipe.resets == ["Right", "Left"]
+
+    # Immediate exit during 10s camera retry sleep when stop_check trips
+    class _AlwaysBusyCamera(_FlakyCamera):
+        def open(self) -> None:
+            self.open_calls += 1
+            raise RuntimeError("still busy")
+
+    busy_cam = _AlwaysBusyCamera()
+    busy_vis = _StubVisualizer()
+    sleeps: list[float] = []
+    stop_flag = [False]
+
+    def stop_after_first_sleep(sec: float) -> None:
+        sleeps.append(sec)
+        fake_clock.advance(sec)
+        stop_flag[0] = True
+
+    engine_stop = engine_mod.GestureEngine(
+        camera=busy_cam,
+        detector=_StubDetector([]),
+        frame_pipeline=FramePipeline([]),
+        landmark_pipeline=LandmarkPipeline([]),
+        gestures=[],
+        router=GestureRouter({}),
+        actions={},
+        visualizer=busy_vis,
+        clock=fake_clock,
+        sleep_fn=stop_after_first_sleep,
+        reconnect_camera=True,
+        camera_retry_interval_sec=10.0,
+    )
+    engine_stop.run(stop_check=lambda: stop_flag[0])
+    assert busy_cam.open_calls == 1
+    assert len(sleeps) == 1 and sleeps[0] <= 0.25
