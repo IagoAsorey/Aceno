@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 import sys
 import threading
@@ -13,7 +14,7 @@ from src.actions.registry import create_actions
 from src.camera.base import FrameSource
 from src.config.loader import load_config
 from src.config.schema import AppConfig, BindingRule, GestureConfig
-from src.core.types import ActionFeedback, FrameSnapshot, HandData
+from src.core.types import ActionFeedback, FrameData, FrameSnapshot, HandData
 from src.detection.base import HandDetectorBackend
 from src.gestures.base import BaseGesture
 from src.gestures.registry import GestureRegistry
@@ -50,6 +51,9 @@ class GestureEngine:
         profiles: Optional[dict[str, dict[str, list[BindingRule]]]] = None,
         config_path: Optional[Path] = None,
         reload_check_interval_sec: float = 0.5,
+        reconnect_camera: bool = True,
+        camera_retry_interval_sec: float = 10.0,
+        max_camera_read_failures: int = 3,
     ) -> None:
         self.camera = camera
         self.detector = detector
@@ -71,6 +75,11 @@ class GestureEngine:
         self._reload_check_interval_sec = max(0.0, reload_check_interval_sec)
         self._last_reload_check_ts: Optional[float] = None
         self._config_mtime_ns: Optional[int] = self._read_config_mtime_ns()
+        self.reconnect_camera: bool = bool(reconnect_camera)
+        self._camera_retry_interval_sec: float = max(0.1, float(camera_retry_interval_sec))
+        self._max_camera_read_failures: int = max(1, int(max_camera_read_failures))
+        self.camera_status: str = "starting"
+        self.camera_status_message: str = ""
         self._step_action_cache: dict[tuple[str, int], AxisAction] = {}
         self._state_lock = threading.RLock()
         self._missing_frames: dict[str, int] = {"Right": 0, "Left": 0}
@@ -239,15 +248,27 @@ class GestureEngine:
 
             return active_hands, triggered_labels
 
-    def step(self) -> bool:
-        """Executes one full pipeline iteration. Returns False when the loop should stop."""
-        self._maybe_reload_config(self._clock())
-        frame = self.camera.read()
-        if frame is None:
-            return False
+    def _set_camera_status(self, status: str, message: str = "") -> None:
+        """Records camera status and forwards state changes to the active visualizer."""
+        if status == self.camera_status and message == self.camera_status_message:
+            return
+        self.camera_status = status
+        self.camera_status_message = message
+        if self.visualizer is not None:
+            self.visualizer.set_camera_status(status, message)
 
-        frame = self.frame_pipeline.process(frame)
-        hands = self.detector.detect(frame.rgb)
+    def _reset_all_hands(self) -> None:
+        """Clears cached gesture and smoothing state for both hands."""
+        for label in ("Right", "Left"):
+            for gesture in self.gestures:
+                gesture.reset(label)
+            self.landmark_pipeline.reset(label)
+            self._missing_frames[label] = 0
+
+    def _process_frame(self, frame: FrameData) -> bool:
+        """Processes one captured frame through detection, gestures, and UI rendering."""
+        processed_frame = self.frame_pipeline.process(frame)
+        hands = self.detector.detect(processed_frame.rgb)
 
         now = self._clock()
         if hands:
@@ -266,7 +287,7 @@ class GestureEngine:
 
         if self.visualizer is not None:
             snapshot = FrameSnapshot(
-                frame_bgr=frame.bgr,
+                frame_bgr=processed_frame.bgr,
                 hands=tuple(hands),
                 active_hands=frozenset(active_hands),
                 feedback={
@@ -283,21 +304,107 @@ class GestureEngine:
 
         return True
 
+    def step(self) -> bool:
+        """Executes one full pipeline iteration. Returns False when the loop should stop."""
+        self._maybe_reload_config(self._clock())
+        frame = self.camera.read()
+        if frame is None:
+            return False
+        return self._process_frame(frame)
+
+    def _sleep_interruptible(
+        self,
+        until_ts: float,
+        stop_check: Optional[Callable[[], bool]],
+    ) -> None:
+        """Sleeps in short slices until `until_ts` so shutdown stays responsive."""
+        remaining = until_ts - self._clock()
+        if remaining > 0 and not (stop_check is not None and stop_check()):
+            self._sleep_fn(min(0.25, remaining))
+
     def run(self, stop_check: Optional[Callable[[], bool]] = None) -> None:
-        """Runs the capture-process-detect-act loop with adaptive idle throttling."""
+        """Runs the capture-process-detect-act loop with adaptive idle throttling and camera recovery."""
         self._last_hand_seen_ts = self._clock()
         self.is_idle = False
+        camera_open = False
+        next_retry_ts = -math.inf
+        consecutive_read_failures = 0
+        logged_waiting = False
+
         try:
-            with self.camera, self.detector:
+            with self.detector:
                 while not (stop_check is not None and stop_check()):
+                    now = self._clock()
+                    self._maybe_reload_config(now)
+
+                    if not camera_open:
+                        if now >= next_retry_ts:
+                            try:
+                                self.camera.open()
+                                camera_open = True
+                                consecutive_read_failures = 0
+                                self._last_hand_seen_ts = self._clock()
+                                self.is_idle = False
+                                self._set_camera_status("active")
+                                if logged_waiting:
+                                    print("Camera reconnected.", file=sys.stderr)
+                                    logged_waiting = False
+                            except (RuntimeError, OSError) as exc:
+                                self.camera.close()
+                                if not self.reconnect_camera:
+                                    raise exc
+                                retry_sec = self._camera_retry_interval_sec
+                                msg = (
+                                    "Camera is busy or unavailable. "
+                                    f"Retrying every {int(round(retry_sec))}s..."
+                                )
+                                self._set_camera_status("waiting", msg)
+                                if not logged_waiting:
+                                    print(f"Warning: {exc} {msg}", file=sys.stderr)
+                                    logged_waiting = True
+                                next_retry_ts = self._clock() + retry_sec
+                        if not camera_open:
+                            self._sleep_interruptible(next_retry_ts, stop_check)
+                            continue
+
                     step_start = self._clock()
-                    if not self.step():
+                    try:
+                        frame = self.camera.read()
+                    except (RuntimeError, OSError):
+                        frame = None
+
+                    if frame is None:
+                        consecutive_read_failures += 1
+                        if not self.reconnect_camera:
+                            break
+                        if consecutive_read_failures >= self._max_camera_read_failures:
+                            self.camera.close()
+                            self._reset_all_hands()
+                            camera_open = False
+                            consecutive_read_failures = 0
+                            retry_sec = self._camera_retry_interval_sec
+                            msg = (
+                                "Camera is busy or unavailable. "
+                                f"Retrying every {int(round(retry_sec))}s..."
+                            )
+                            self._set_camera_status("waiting", msg)
+                            if not logged_waiting:
+                                print(f"Warning: {msg}", file=sys.stderr)
+                                logged_waiting = True
+                            next_retry_ts = self._clock() + retry_sec
+                        else:
+                            self._sleep_fn(0.05)
+                        continue
+
+                    consecutive_read_failures = 0
+                    if not self._process_frame(frame):
                         break
                     if self.is_idle and self.idle_fps > 0:
                         remaining = (1.0 / self.idle_fps) - (self._clock() - step_start)
                         if remaining > 0:
                             self._sleep_fn(remaining)
         finally:
+            self.camera.close()
             if self.visualizer is not None:
                 self.visualizer.close()
 

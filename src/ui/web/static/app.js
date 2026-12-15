@@ -46,6 +46,7 @@
 
   let toastTimer = null;
   let previewDisconnectTimer = null;
+  let previewStatusTimer = null;
 
   /* --------------------------------------------------------------------------
    * Catalog & State Helpers
@@ -1064,7 +1065,58 @@
    * Camera Preview Stream & Initialization
    * ----------------------------------------------------------------------- */
 
+  function stopPreviewStatusPoll() {
+    if (previewStatusTimer) {
+      clearInterval(previewStatusTimer);
+      previewStatusTimer = null;
+    }
+  }
+
+  function applyCameraStatus(status, message) {
+    if (!state.previewAvailable || !state.previewOpen) return;
+    if (status === "waiting" || status === "disabled") {
+      els.previewStream.classList.add("hidden");
+      els.previewStatusDot.classList.remove("is-live");
+      els.previewPlaceholder.textContent =
+        message || "Camera unavailable. Retrying automatically...";
+      els.previewPlaceholder.classList.remove("hidden");
+    } else if (status === "active") {
+      if (!els.previewStream.getAttribute("src")) {
+        els.previewStream.src = `/api/video?t=${Date.now()}`;
+      } else if (
+        els.previewStream.classList.contains("hidden") &&
+        els.previewStream.complete &&
+        els.previewStream.naturalWidth > 0
+      ) {
+        els.previewStream.classList.remove("hidden");
+        els.previewPlaceholder.classList.add("hidden");
+        els.previewStatusDot.classList.add("is-live");
+      }
+    }
+  }
+
+  async function pollCameraStatus() {
+    if (!state.previewAvailable || !state.previewOpen) return;
+    try {
+      const response = await fetch("/api/status");
+      if (!response.ok) return;
+      const data = await response.json();
+      if (data.ok) {
+        applyCameraStatus(data.camera_status, data.camera_message);
+      }
+    } catch (_) {
+      // Ignore transient network errors during shutdown/reload.
+    }
+  }
+
+  function startPreviewStatusPoll() {
+    stopPreviewStatusPoll();
+    pollCameraStatus();
+    previewStatusTimer = setInterval(pollCameraStatus, 2500);
+  }
+
   function disconnectPreviewStream() {
+    stopPreviewStatusPoll();
     if (previewDisconnectTimer) {
       clearTimeout(previewDisconnectTimer);
       previewDisconnectTimer = null;
@@ -1099,9 +1151,11 @@
       els.previewStream.classList.add("hidden");
       // Unique query parameter prevents browsers from reusing a cached/closed multipart stream.
       els.previewStream.src = `/api/video?t=${Date.now()}`;
+      startPreviewStatusPoll();
     } else if (immediate) {
       disconnectPreviewStream();
     } else {
+      stopPreviewStatusPoll();
       // Wait for the collapse transition to finish before closing the MJPEG socket.
       previewDisconnectTimer = setTimeout(() => {
         previewDisconnectTimer = null;

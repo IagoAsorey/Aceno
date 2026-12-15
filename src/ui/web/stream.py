@@ -19,6 +19,8 @@ class VideoStreamHub:
         self._seq: int = 0
         self._client_count: int = 0
         self._closed: bool = False
+        self._status: str = "starting"
+        self._status_message: str = ""
 
     @property
     def has_clients(self) -> bool:
@@ -26,14 +28,34 @@ class VideoStreamHub:
         with self._lock:
             return self._client_count > 0 and not self._closed
 
+    def set_status(self, status: str, message: str = "") -> None:
+        """Updates current camera status and clears stale frames when unavailable."""
+        with self._cond:
+            self._status = status
+            self._status_message = message
+            if status != "active":
+                self._latest_jpeg = None
+            self._cond.notify_all()
+
+    def get_status(self) -> tuple[str, str]:
+        """Returns `(camera_status, status_message)`."""
+        with self._lock:
+            return self._status, self._status_message
+
     def publish_jpeg(self, jpeg_bytes: bytes) -> None:
         """Stores a newly encoded JPEG frame and wakes waiting stream consumers."""
         with self._cond:
             if self._closed:
                 return
+            self._status = "active"
+            self._status_message = ""
             self._latest_jpeg = jpeg_bytes
             self._seq += 1
             self._cond.notify_all()
+
+    def set_camera_status(self, status: str, message: str = "") -> None:
+        """Forwards camera availability status to the shared VideoStreamHub."""
+        self.hub.set_status(status, message)
 
     def close(self) -> None:
         """Marks the hub closed and unblocks all waiting client iterators."""
@@ -112,6 +134,10 @@ class WebStreamVisualizer(BaseVisualizer):
         if ok:
             self.hub.publish_jpeg(encoded.tobytes())
         return False
+
+    def set_camera_status(self, status: str, message: str = "") -> None:
+        """Forwards camera availability status to the shared VideoStreamHub."""
+        self.hub.set_status(status, message)
 
     def close(self) -> None:
         """Closes the underlying VideoStreamHub on engine shutdown."""
