@@ -11,6 +11,7 @@ from PyInstaller.utils.hooks import collect_all
 ROOT_DIR = Path(SPECPATH).resolve().parent
 MODEL_FILE = ROOT_DIR / "models" / "hand_landmarker.task"
 STATIC_DIR = ROOT_DIR / "src" / "ui" / "web" / "static"
+ICON_FILE = ROOT_DIR / "assets" / "aceno-logo.ico"
 
 if not MODEL_FILE.is_file() or MODEL_FILE.stat().st_size == 0:
     raise SystemExit(
@@ -80,6 +81,7 @@ exe = EXE(
     strip=False,
     upx=False,
     console=True,
+    icon=str(ICON_FILE) if sys.platform == "win32" else None,
 )
 
 coll = COLLECT(

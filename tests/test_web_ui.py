@@ -325,6 +325,11 @@ def test_web_ui_http_endpoints_integration(
         with urllib.request.urlopen(f"{base_url}/styles.css") as resp:
             assert resp.status == 200 and "text/css" in resp.headers["Content-Type"]
 
+        for icon_route in ("/aceno-logo.png", "/favicon.png"):
+            with urllib.request.urlopen(f"{base_url}{icon_route}") as resp:
+                assert resp.status == 200 and "image/png" in resp.headers["Content-Type"]
+                assert resp.read().startswith(b"\x89PNG")
+
         with urllib.request.urlopen(f"{base_url}/app.js") as resp:
             assert resp.status == 200
             app_js_src = resp.read().decode("utf-8")

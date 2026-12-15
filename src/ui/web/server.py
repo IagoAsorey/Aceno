@@ -33,6 +33,8 @@ _STATIC_ROUTES: dict[str, tuple[str, str]] = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "application/javascript; charset=utf-8"),
+    "/favicon.png": ("aceno-logo.png", "image/png"),
+    "/aceno-logo.png": ("aceno-logo.png", "image/png"),
 }
 
 

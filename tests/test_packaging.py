@@ -114,7 +114,10 @@ def test_package_windows_zip_and_linux_appdir(tmp_path: Path) -> None:
 
     appdir = prepare_linux_appdir(bundle, tmp_path / "Aceno.AppDir")
     assert (appdir / "aceno.desktop").is_file()
-    assert (appdir / "aceno.svg").is_file()
+    assert (appdir / "aceno.png").is_file()
+    assert (
+        appdir / "usr" / "share" / "icons" / "hicolor" / "256x256" / "apps" / "aceno.png"
+    ).is_file()
     assert (appdir / "usr" / "bin" / "aceno").is_file()
     assert (appdir / "AppRun").is_file()
     if sys.platform != "win32":
@@ -128,6 +131,13 @@ def test_release_workflow_and_spec_exist() -> None:
 
     assert workflow.is_file()
     assert spec.is_file()
+    assert (root / "assets" / "aceno-logo.png").is_file()
+    assert (root / "assets" / "aceno-logo.ico").is_file()
+    assert (root / "assets" / "aceno-banner.png").is_file()
+    assert (root / "src" / "ui" / "web" / "static" / "aceno-logo.png").is_file()
+
+    spec_text = spec.read_text(encoding="utf-8")
+    assert "aceno-logo.ico" in spec_text
 
     wf_text = workflow.read_text(encoding="utf-8")
     assert '"v*"' in wf_text
